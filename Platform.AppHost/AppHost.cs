@@ -34,10 +34,15 @@ var appointmentsDb = sql
 // Catalog database.
 var catalogDb = sql.AddDatabase("CatalogDb");
 
-// ★ Identity database.
+// Identity database.
 var identityDb = sql.AddDatabase(
     "IdentityDb",
     "ClinicIdentityDb");
+
+// ★ JWT signing key.
+var jwtSecretKey = builder.AddParameter(
+    "jwt-secret-key",
+    secret: true);
 
 // MongoDB.
 #pragma warning disable ASPIREMONGODB001
@@ -90,10 +95,11 @@ var feedbackApi = builder
     .WaitFor(feedbackDb)
     .WaitFor(rabbitMq);
 
-// ★ Auth Service.
+// Auth Service.
 var authApi = builder
     .AddProject<Projects.Auth_Api>("auth-api")
     .WithReference(identityDb)
+    .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithHttpHealthCheck("/health")
     .WaitFor(identityDb);
 

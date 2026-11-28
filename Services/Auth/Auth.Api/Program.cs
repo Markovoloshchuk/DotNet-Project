@@ -1,7 +1,11 @@
-
+using System.Text;
+using Auth.Api.Configuration;
 using Auth.Api.Data;
+using Auth.Api.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Platform.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,6 +18,45 @@ var connectionString =
     builder.Configuration.GetConnectionString("IdentityDb")
     ?? throw new InvalidOperationException(
         "Connection string 'IdentityDb' is missing.");
+
+// JWT configuration.
+var jwtOptions =
+    builder.Configuration
+        .GetSection(JwtOptions.SectionName)
+        .Get<JwtOptions>()
+    ?? throw new InvalidOperationException(
+        "JWT configuration is missing.");
+
+if (string.IsNullOrWhiteSpace(jwtOptions.Issuer) ||
+    string.IsNullOrWhiteSpace(jwtOptions.Audience))
+{
+    throw new InvalidOperationException(
+        "JWT issuer and audience must be configured.");
+}
+
+var signingKeyBytes = Encoding.UTF8.GetBytes(
+    jwtOptions.SecretKey);
+
+if (signingKeyBytes.Length < 32)
+{
+    throw new InvalidOperationException(
+        "JWT secret key must contain at least 32 bytes.");
+}
+
+// Validate and bind JWT options.
+builder.Services
+    .AddOptions<JwtOptions>()
+    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
+    .Validate(
+        options => options.AccessTokenMinutes > 0,
+        "Access token lifetime must be positive.")
+    .Validate(
+        options => options.RefreshTokenDays > 0,
+        "Refresh token lifetime must be positive.")
+    .Validate(
+        options => options.SecretKey.Length >= 32,
+        "JWT secret key must contain at least 32 characters.")
+    .ValidateOnStart();
 
 // Entity Framework Core.
 builder.Services.AddDbContext<AuthDbContext>(options =>
@@ -37,7 +80,7 @@ builder.Services
         options.Password.RequireUppercase = true;
         options.Password.RequireNonAlphanumeric = false;
 
-        // Account lockout policy.
+        // Account lockout.
         options.Lockout.AllowedForNewUsers = true;
         options.Lockout.MaxFailedAccessAttempts = 5;
         options.Lockout.DefaultLockoutTimeSpan =
@@ -52,8 +95,56 @@ builder.Services
     .AddEntityFrameworkStores<AuthDbContext>()
     .AddDefaultTokenProviders();
 
-// Authorization services.
+// JWT Bearer Authentication.
+var signingKey = new SymmetricSecurityKey(signingKeyBytes);
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+
+        options.SaveToken = false;
+
+        options.TokenValidationParameters =
+            new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = signingKey,
+
+                ValidateIssuer = true,
+                ValidIssuer = jwtOptions.Issuer,
+
+                ValidateAudience = true,
+                ValidAudience = jwtOptions.Audience,
+
+                ValidateLifetime = true,
+                RequireExpirationTime = true,
+                RequireSignedTokens = true,
+
+                ValidAlgorithms =
+                [
+                    SecurityAlgorithms.HmacSha256
+                ],
+
+                // No additional lifetime tolerance.
+                ClockSkew = TimeSpan.Zero,
+
+                // Custom JWT claim names.
+                NameClaimType = "username",
+                RoleClaimType = "role"
+            };
+    });
+
+// Authorization.
 builder.Services.AddAuthorization();
+
+// Token service.
+builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+
+builder.Services.AddScoped<
+    IJwtTokenService,
+    JwtTokenService>();
 
 // Controllers.
 builder.Services.AddControllers();
