@@ -2,6 +2,7 @@ using Catalog.Api.Data;
 using Catalog.Api.Exceptions;
 using Catalog.Api.Filters;
 using Catalog.Api.Grpc;
+using Catalog.Api.Messaging;
 using Catalog.Api.Validators;
 using Catalog.Bll;
 using Catalog.Bll.Interfaces;
@@ -110,6 +111,18 @@ builder.Services.AddCatalogDal();
 // Business Logic Layer + Cache + AutoMapper + Metrics.
 builder.Services.AddCatalogBll(
     builder.Configuration["AutoMapper:LicenseKey"]);
+
+// Register the transactional Outbox publisher.
+// It uses the same scoped CatalogDbContext as the Unit of Work.
+builder.Services.AddScoped<
+    IEventPublisher,
+    OutboxEventPublisher>();
+
+// Background service responsible for publishing stored Outbox messages.
+// Registered after RabbitMqTopologyHostedService so that
+// the topology is initialized before publishing starts.
+builder.Services.AddHostedService<
+    OutboxPublisherBackgroundService>();
 
 // Database seeder.
 builder.Services.AddScoped<CatalogDbSeeder>();

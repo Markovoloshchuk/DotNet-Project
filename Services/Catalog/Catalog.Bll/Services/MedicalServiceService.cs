@@ -1,9 +1,9 @@
-
 using System.Diagnostics;
 using AutoMapper;
 using Catalog.Bll.Caching;
 using Catalog.Bll.DTOs.Common;
 using Catalog.Bll.DTOs.MedicalServices;
+using Catalog.Bll.IntegrationEvents;
 using Catalog.Bll.Interfaces;
 using Catalog.Dal.UnitOfWork;
 using Catalog.Domain.Entities;
@@ -21,19 +21,26 @@ public sealed class MedicalServiceService : IMedicalServiceService
         "catalog:medical-service:";
 
     private readonly IUnitOfWork _unitOfWork;
+
     private readonly IMapper _mapper;
+
     private readonly ICatalogCacheService _cache;
+
+    private readonly IEventPublisher _eventPublisher;
+
     private readonly ILogger<MedicalServiceService> _logger;
 
     public MedicalServiceService(
         IUnitOfWork unitOfWork,
         IMapper mapper,
         ICatalogCacheService cache,
+        IEventPublisher eventPublisher,
         ILogger<MedicalServiceService> logger)
     {
         _unitOfWork = unitOfWork;
         _mapper = mapper;
         _cache = cache;
+        _eventPublisher = eventPublisher;
         _logger = logger;
     }
 
@@ -268,11 +275,16 @@ public sealed class MedicalServiceService : IMedicalServiceService
                 $"Medical service with ID {id} was not found.");
         }
 
+        // Preserve the original values before making changes.
+        var originalName = service.ServiceName;
+        var originalPrice = service.Price;
+
         await EnsureReferencesExistAsync(
             dto.CategoryId,
             dto.EquipmentId,
             ct);
 
+        // Apply domain changes.
         service.ChangeCategory(dto.CategoryId);
         service.AssignEquipment(dto.EquipmentId);
         service.Rename(dto.ServiceName);
@@ -288,6 +300,60 @@ public sealed class MedicalServiceService : IMedicalServiceService
             service.Deactivate();
         }
 
+        // Obtain the current correlation ID.
+        var correlationId = GetCorrelationId();
+
+        // Publish ProductPriceChanged only when the price changed.
+        if (service.Price != originalPrice)
+        {
+            var priceChangedEvent =
+                new ProductPriceChangedIntegrationEvent(
+                    EventId: Guid.NewGuid(),
+                    OccurredAt: DateTimeOffset.UtcNow,
+                    CorrelationId: correlationId,
+                    ProductId: service.ServiceId,
+                    ProductName: service.ServiceName,
+                    Price: service.Price);
+
+            await _eventPublisher.PublishAsync(
+                priceChangedEvent,
+                ct);
+
+            activity?.SetTag(
+                "catalog.event.price_changed",
+                true);
+        }
+
+        // Publish ProductRenamed only when the name changed.
+        if (!string.Equals(
+                service.ServiceName,
+                originalName,
+                StringComparison.Ordinal))
+        {
+            var renamedEvent =
+                new ProductRenamedIntegrationEvent(
+                    EventId: Guid.NewGuid(),
+                    OccurredAt: DateTimeOffset.UtcNow,
+                    CorrelationId: correlationId,
+                    ProductId: service.ServiceId,
+                    ProductName: service.ServiceName,
+                    Price: service.Price);
+
+            await _eventPublisher.PublishAsync(
+                renamedEvent,
+                ct);
+
+            activity?.SetTag(
+                "catalog.event.renamed",
+                true);
+        }
+
+        // One SaveChangesAsync persists BOTH:
+        // 1. Updated MedicalService.
+        // 2. All corresponding OutboxMessages.
+        //
+        // Both operations use the same scoped CatalogDbContext
+        // and the same EF Core transaction.
         await _unitOfWork.SaveChangesAsync(ct);
 
         // Invalidate both L1 and L2 after successful database update.
@@ -299,8 +365,15 @@ public sealed class MedicalServiceService : IMedicalServiceService
         var result = await GetByIdAsync(id, ct);
 
         _logger.LogInformation(
-            "Updated medical service {ServiceId}",
-            id);
+            "Updated medical service {ServiceId}. " +
+            "Price changed: {PriceChanged}. " +
+            "Name changed: {NameChanged}",
+            id,
+            service.Price != originalPrice,
+            !string.Equals(
+                service.ServiceName,
+                originalName,
+                StringComparison.Ordinal));
 
         return result;
     }
@@ -352,6 +425,23 @@ public sealed class MedicalServiceService : IMedicalServiceService
     private static string GetCacheKey(long id)
     {
         return $"{CacheKeyPrefix}{id}";
+    }
+
+    private static string GetCorrelationId()
+    {
+        var activity = Activity.Current;
+
+        var correlationId = activity?
+            .GetTagItem("app.correlation_id")?
+            .ToString();
+
+        if (!string.IsNullOrWhiteSpace(correlationId))
+        {
+            return correlationId;
+        }
+
+        return activity?.TraceId.ToString()
+            ?? Guid.NewGuid().ToString("D");
     }
 
     private async Task EnsureReferencesExistAsync(
