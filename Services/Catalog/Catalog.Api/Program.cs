@@ -4,14 +4,13 @@ using Catalog.Api.Filters;
 using Catalog.Api.Grpc;
 using Catalog.Api.Validators;
 using Catalog.Bll;
-using Catalog.Bll.Interfaces;
-using Catalog.Bll.Metrics;
 using Catalog.Dal;
 using Catalog.Dal.Persistence;
 using FluentValidation;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Platform.ServiceDefaults;
 using Platform.ServiceDefaults.Observability;
@@ -40,6 +39,38 @@ if (string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
         "Connection string 'CatalogDb' was not found.");
+}
+
+// Redis connection string.
+var redisConnectionString =
+    builder.Configuration.GetConnectionString("redis");
+
+// SQL Server and Redis Health Checks.
+var healthChecks = builder.Services.AddHealthChecks();
+
+healthChecks.AddSqlServer(
+    connectionString,
+    name: "catalog-sql",
+    failureStatus: HealthStatus.Unhealthy,
+    tags: ["ready"],
+    timeout: TimeSpan.FromSeconds(5));
+
+if (!string.IsNullOrWhiteSpace(redisConnectionString))
+{
+    healthChecks.AddRedis(
+        redisConnectionString,
+        name: "catalog-redis",
+        failureStatus: HealthStatus.Degraded,
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(5));
+}
+else
+{
+    healthChecks.AddCheck(
+        "catalog-redis",
+        () => HealthCheckResult.Degraded(
+            "Redis connection string is not configured."),
+        tags: ["ready"]);
 }
 
 // Entity Framework Core + SQL command logging.
@@ -91,6 +122,15 @@ builder.Services.AddGrpc(options =>
     options.Interceptors.Add<GrpcServerLoggingInterceptor>();
 });
 
+// gRPC Health Checking Protocol.
+// Redis Degraded does not make the gRPC service NotServing.
+builder.Services.AddGrpcHealthChecks(options =>
+{
+    options.Services.Map(
+        string.Empty,
+        registration => registration.Tags.Contains("ready"));
+});
+
 // Global exception handling.
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -118,35 +158,6 @@ if (app.Environment.IsDevelopment())
     await seeder.SeedAsync();
 }
 
-// Initialize the observable gauge from the current database state.
-try
-{
-    await using var scope = app.Services.CreateAsyncScope();
-
-    var medicalServiceService = scope.ServiceProvider
-        .GetRequiredService<IMedicalServiceService>();
-
-    var catalogMetrics = scope.ServiceProvider
-        .GetRequiredService<CatalogMetrics>();
-
-    var medicalServices = await medicalServiceService.GetAllAsync();
-
-    var activeCount = medicalServices.LongCount(
-        medicalService => medicalService.IsActive);
-
-    catalogMetrics.InitializeActiveMedicalServices(activeCount);
-
-    app.Logger.LogInformation(
-        "Initialized active medical services gauge with {Count} services",
-        activeCount);
-}
-catch (Exception exception)
-{
-    app.Logger.LogWarning(
-        exception,
-        "Could not initialize the active medical services gauge from the database");
-}
-
 // Correlation ID middleware.
 app.UseMiddleware<CorrelationIdMiddleware>();
 
@@ -171,6 +182,10 @@ app.MapControllers();
 // gRPC endpoints.
 app.MapGrpcService<CatalogGrpcService>();
 
+// Standard gRPC Health Checking Protocol endpoint.
+app.MapGrpcHealthChecksService();
+
+// Shared health endpoints.
 app.MapDefaultEndpoints();
 
 app.Run();

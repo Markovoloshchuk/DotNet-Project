@@ -1,4 +1,3 @@
-
 var builder = DistributedApplication.CreateBuilder(args);
 
 // SQL initialization scripts for Appointments.
@@ -54,6 +53,7 @@ var redis = builder
 var appointmentsApi = builder
     .AddProject<Projects.Appointments_Api>("appointments-api")
     .WithReference(appointmentsDb)
+    .WithHttpHealthCheck("/health")
     .WaitFor(appointmentsDb);
 
 // Catalog API.
@@ -62,12 +62,14 @@ var catalogApi = builder
     .AddProject<Projects.Catalog_Api>("catalog-api")
     .WithReference(catalogDb)
     .WithReference(redis)
+    .WithHttpHealthCheck("/health")
     .WaitFor(catalogDb);
 
 // Feedback API.
 var feedbackApi = builder
     .AddProject<Projects.Feedback_WebApi>("feedback-api")
     .WithReference(feedbackDb)
+    .WithHttpHealthCheck("/health")
     .WaitFor(feedbackDb);
 
 // Aggregator.
@@ -78,6 +80,7 @@ var aggregator = builder
     .WithReference(catalogApi)
     .WithReference(feedbackApi)
     .WithReference(redis)
+    .WithHttpHealthCheck("/health")
     .WaitFor(appointmentsApi)
     .WaitFor(catalogApi)
     .WaitFor(feedbackApi);
@@ -89,6 +92,7 @@ builder
     .WithReference(catalogApi)
     .WithReference(feedbackApi)
     .WithReference(aggregator)
+    .WithHttpHealthCheck("/health", endpointName: "http")
     .WaitFor(aggregator)
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithExternalHttpEndpoints();

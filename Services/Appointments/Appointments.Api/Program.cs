@@ -1,10 +1,8 @@
 using Appointments.Api.Grpc;
 using Appointments.Api.Middleware;
 using Appointments.Bll;
-using Appointments.Bll.Interfaces;
-using Appointments.Bll.Metrics;
-using Appointments.Domain.Constants;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Platform.ServiceDefaults;
 using Platform.ServiceDefaults.Observability;
 
@@ -27,6 +25,16 @@ var connectionString =
     ?? throw new InvalidOperationException(
         "Connection string 'AppointmentsDb' is missing.");
 
+// SQL Server Health Check.
+builder.Services
+    .AddHealthChecks()
+    .AddSqlServer(
+        connectionString,
+        name: "appointments-sql",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(5));
+
 // Controllers.
 builder.Services.AddControllers();
 
@@ -34,6 +42,14 @@ builder.Services.AddControllers();
 builder.Services.AddGrpc(options =>
 {
     options.Interceptors.Add<GrpcServerLoggingInterceptor>();
+});
+
+// gRPC Health Checking Protocol.
+builder.Services.AddGrpcHealthChecks(options =>
+{
+    options.Services.Map(
+        string.Empty,
+        registration => registration.Tags.Contains("ready"));
 });
 
 // Swagger.
@@ -60,39 +76,6 @@ builder.Services.AddAppointmentsBll(
 
 var app = builder.Build();
 
-// Initialize the observable gauge from the current database state.
-try
-{
-    await using var scope = app.Services.CreateAsyncScope();
-
-    var appointmentService = scope.ServiceProvider
-        .GetRequiredService<IAppointmentService>();
-
-    var appointmentMetrics = scope.ServiceProvider
-        .GetRequiredService<AppointmentMetrics>();
-
-    var appointments = await appointmentService.GetAllAsync();
-
-    var scheduledCount = appointments.LongCount(
-        appointment => string.Equals(
-            appointment.Status,
-            AppointmentStatuses.Scheduled,
-            StringComparison.OrdinalIgnoreCase));
-
-    appointmentMetrics.InitializeScheduledAppointments(
-        scheduledCount);
-
-    app.Logger.LogInformation(
-        "Initialized scheduled appointments gauge with {Count} appointments",
-        scheduledCount);
-}
-catch (Exception exception)
-{
-    app.Logger.LogWarning(
-        exception,
-        "Could not initialize the scheduled appointments gauge from the database");
-}
-
 // Correlation ID middleware.
 app.UseMiddleware<CorrelationIdMiddleware>();
 
@@ -116,6 +99,10 @@ app.MapControllers();
 // gRPC endpoints.
 app.MapGrpcService<AppointmentsGrpcService>();
 
+// Standard gRPC Health Checking Protocol endpoint.
+app.MapGrpcHealthChecksService();
+
+// Shared health endpoints.
 app.MapDefaultEndpoints();
 
 app.Run();

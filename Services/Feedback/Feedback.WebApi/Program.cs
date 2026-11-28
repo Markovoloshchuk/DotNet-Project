@@ -1,14 +1,17 @@
 using Feedback.Application;
 using Feedback.Application.Common.Mappings;
 using Feedback.Infrastructure;
+using Feedback.Infrastructure.Settings;
 using Feedback.WebApi.ExceptionHandling;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using Platform.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 
-// MongoDB connection from Aspire
+// MongoDB connection from Aspire.
 var feedbackConnectionString =
     builder.Configuration.GetConnectionString("FeedbackDb");
 
@@ -18,17 +21,17 @@ if (!string.IsNullOrWhiteSpace(feedbackConnectionString))
         feedbackConnectionString;
 }
 
-// Controllers
+// Controllers.
 builder.Services.AddControllers();
 
-// Swagger
+// Swagger.
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-// Application: MediatR, Behaviors, FluentValidation
+// Application: MediatR, Behaviors, FluentValidation.
 builder.Services.AddApplication(builder.Configuration);
 
-// AutoMapper
+// AutoMapper.
 builder.Services.AddAutoMapper(cfg =>
 {
     cfg.LicenseKey =
@@ -37,24 +40,33 @@ builder.Services.AddAutoMapper(cfg =>
     cfg.AddMaps(typeof(PatientReviewProfile).Assembly);
 });
 
-// Infrastructure: MongoDB, repositories, seeders, indexes
+// Infrastructure: MongoDB, repositories, seeders, indexes.
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// MongoDB Health Check
+// MongoDB Health Check.
+// MongoClient is registered as a singleton by AddInfrastructure.
 builder.Services
     .AddHealthChecks()
-    .AddMongoDb();
+    .AddMongoDb(
+        databaseNameFactory: serviceProvider =>
+            serviceProvider
+                .GetRequiredService<IOptions<FeedbackDatabaseSettings>>()
+                .Value.DatabaseName,
+        name: "feedback-mongodb",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(5));
 
-// Global exception handling
+// Global exception handling.
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 var app = builder.Build();
 
-// Correlation ID middleware
+// Correlation ID middleware.
 app.UseMiddleware<CorrelationIdMiddleware>();
 
-// Exception handling
+// Exception handling.
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -68,6 +80,8 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Shared health endpoints.
 app.MapDefaultEndpoints();
 
 app.Run();

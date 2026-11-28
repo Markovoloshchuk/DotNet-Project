@@ -1,7 +1,8 @@
-
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Http.Resilience;
@@ -22,7 +23,8 @@ namespace Microsoft.Extensions.Hosting;
 public static class Extensions
 {
     private const string HealthEndpointPath = "/health";
-    private const string AlivenessEndpointPath = "/alive";
+    private const string LivenessEndpointPath = "/health/live";
+    private const string ReadinessEndpointPath = "/health/ready";
 
     private const string MongoDbActivitySourceName = "MongoDB.Driver";
 
@@ -63,7 +65,7 @@ public static class Extensions
 
             http.AddStandardResilienceHandler(options =>
             {
-                // Do not retry POST, PUT, PATCH, DELETE and CONNECT.
+                // Do not retry POST, PUT, PATCH and DELETE.
                 // gRPC retries are configured separately through ServiceConfig.
                 options.Retry.DisableForUnsafeHttpMethods();
             });
@@ -185,9 +187,7 @@ public static class Extensions
                     {
                         options.Filter = context =>
                             !context.Request.Path.StartsWithSegments(
-                                HealthEndpointPath)
-                            && !context.Request.Path.StartsWithSegments(
-                                AlivenessEndpointPath);
+                                HealthEndpointPath);
                     })
                     .AddHttpClientInstrumentation()
                     .AddSqlClientInstrumentation(options =>
@@ -224,10 +224,12 @@ public static class Extensions
         where TBuilder : IHostApplicationBuilder
     {
         builder.Services.AddHealthChecks()
-            .AddCheck(
+            .Add(new HealthCheckRegistration(
                 "self",
-                () => HealthCheckResult.Healthy(),
-                ["live"]);
+                _ => new ProcessHealthCheck(),
+                failureStatus: HealthStatus.Unhealthy,
+                tags: ["live"],
+                timeout: TimeSpan.FromMilliseconds(100)));
 
         return builder;
     }
@@ -235,18 +237,93 @@ public static class Extensions
     public static WebApplication MapDefaultEndpoints(
         this WebApplication app)
     {
+        // Liveness checks only the application process.
+        app.MapHealthChecks(
+            LivenessEndpointPath,
+            CreateHealthCheckOptions("live"));
+
+        // Readiness checks registered dependencies.
+        app.MapHealthChecks(
+            ReadinessEndpointPath,
+            CreateHealthCheckOptions("ready"));
+
+        // Aspire AppHost polls /health in Development.
         if (app.Environment.IsDevelopment())
         {
-            app.MapHealthChecks(HealthEndpointPath);
-
             app.MapHealthChecks(
-                AlivenessEndpointPath,
-                new HealthCheckOptions
-                {
-                    Predicate = check => check.Tags.Contains("live")
-                });
+                HealthEndpointPath,
+                CreateHealthCheckOptions("ready"));
         }
 
         return app;
+    }
+
+    private static HealthCheckOptions CreateHealthCheckOptions(
+        string requiredTag)
+    {
+        return new HealthCheckOptions
+        {
+            Predicate = registration =>
+                registration.Tags.Contains(requiredTag),
+
+            ResponseWriter = WriteHealthCheckResponse,
+
+            AllowCachingResponses = false,
+
+            ResultStatusCodes = new Dictionary<HealthStatus, int>
+            {
+                [HealthStatus.Healthy] = StatusCodes.Status200OK,
+                [HealthStatus.Degraded] = StatusCodes.Status200OK,
+                [HealthStatus.Unhealthy] =
+                    StatusCodes.Status503ServiceUnavailable
+            }
+        };
+    }
+
+    private static Task WriteHealthCheckResponse(
+        HttpContext context,
+        HealthReport report)
+    {
+        context.Response.ContentType =
+            "application/json; charset=utf-8";
+
+        var response = new
+        {
+            status = report.Status.ToString(),
+            totalDurationMs = report.TotalDuration.TotalMilliseconds,
+
+            checks = report.Entries
+                .OrderBy(entry => entry.Key)
+                .Select(entry => new
+                {
+                    name = entry.Key,
+                    status = entry.Value.Status.ToString(),
+                    description = entry.Value.Description,
+                    durationMs = entry.Value.Duration.TotalMilliseconds,
+
+                    errorType = entry.Value.Exception?.GetType().Name,
+
+                    data = entry.Value.Data.ToDictionary(
+                        item => item.Key,
+                        item => item.Value?.ToString())
+                })
+        };
+
+        return JsonSerializer.SerializeAsync(
+            context.Response.Body,
+            response,
+            cancellationToken: context.RequestAborted);
+    }
+
+    private sealed class ProcessHealthCheck : IHealthCheck
+    {
+        public Task<HealthCheckResult> CheckHealthAsync(
+            HealthCheckContext context,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(
+                HealthCheckResult.Healthy(
+                    "The application process is running."));
+        }
     }
 }

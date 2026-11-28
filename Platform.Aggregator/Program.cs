@@ -1,8 +1,11 @@
-
 using Appointments.Api.Grpc.Contracts;
 using Catalog.Api.Grpc.Contracts;
+using Grpc.Health.V1;
+using Grpc.Net.ClientFactory;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Http.Resilience;
 using Platform.Aggregator.Clients;
+using Platform.Aggregator.HealthChecks;
 using Platform.Aggregator.Resilience;
 using Platform.Aggregator.Services;
 using Platform.ServiceDefaults;
@@ -39,6 +42,12 @@ var feedbackAddress = GetServiceAddress(
     builder.Configuration,
     "Services:Feedback");
 
+const string appointmentsHealthClientName =
+    "appointments-health";
+
+const string catalogHealthClientName =
+    "catalog-health";
+
 // Catalog gRPC Circuit Breaker.
 builder.Services.AddSingleton<CatalogGrpcCircuitBreaker>();
 
@@ -71,6 +80,23 @@ builder.Services
         channelOptions.ServiceConfig =
             GrpcResiliencePolicies.CreateCatalogServiceConfig();
     });
+
+// gRPC Health Check clients.
+builder.Services
+    .AddGrpcClient<Health.HealthClient>(
+        appointmentsHealthClientName,
+        options =>
+        {
+            options.Address = appointmentsAddress;
+        });
+
+builder.Services
+    .AddGrpcClient<Health.HealthClient>(
+        catalogHealthClientName,
+        options =>
+        {
+            options.Address = catalogAddress;
+        });
 
 // Feedback HTTP client.
 // Remove the globally configured resilience handler before
@@ -119,6 +145,62 @@ builder.Services
     });
 #pragma warning restore EXTEXP0001
 
+// Aggregator Health Checks.
+var healthChecks = builder.Services.AddHealthChecks();
+
+// Appointments gRPC health check.
+healthChecks.Add(
+    new HealthCheckRegistration(
+        "appointments-grpc",
+        serviceProvider =>
+            new GrpcDependencyHealthCheck(
+                serviceProvider
+                    .GetRequiredService<GrpcClientFactory>()
+                    .CreateClient<Health.HealthClient>(
+                        appointmentsHealthClientName),
+                "Appointments API"),
+        failureStatus: HealthStatus.Unhealthy,
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(2)));
+
+// Catalog gRPC health check.
+healthChecks.Add(
+    new HealthCheckRegistration(
+        "catalog-grpc",
+        serviceProvider =>
+            new GrpcDependencyHealthCheck(
+                serviceProvider
+                    .GetRequiredService<GrpcClientFactory>()
+                    .CreateClient<Health.HealthClient>(
+                        catalogHealthClientName),
+                "Catalog API"),
+        failureStatus: HealthStatus.Unhealthy,
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(2)));
+
+// Redis is optional, so an outage degrades readiness
+// but does not make the Aggregator unhealthy.
+var redisConnectionString =
+    builder.Configuration.GetConnectionString("redis");
+
+if (!string.IsNullOrWhiteSpace(redisConnectionString))
+{
+    healthChecks.AddRedis(
+        redisConnectionString,
+        name: "aggregator-redis",
+        failureStatus: HealthStatus.Degraded,
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(5));
+}
+else
+{
+    healthChecks.AddCheck(
+        "aggregator-redis",
+        () => HealthCheckResult.Degraded(
+            "Redis connection string is not configured."),
+        tags: ["ready"]);
+}
+
 // Aggregation service.
 builder.Services.AddScoped<AppointmentAggregationService>();
 
@@ -143,6 +225,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+// Shared health endpoints.
 app.MapDefaultEndpoints();
 
 app.Run();
