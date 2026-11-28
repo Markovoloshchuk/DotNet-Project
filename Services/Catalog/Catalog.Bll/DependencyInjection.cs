@@ -1,8 +1,8 @@
-
 using AutoMapper;
 using Catalog.Bll.Caching;
 using Catalog.Bll.Interfaces;
 using Catalog.Bll.Mapping;
+using Catalog.Bll.Metrics;
 using Catalog.Bll.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,14 +27,23 @@ public static class DependencyInjection
             ICatalogCacheService,
             CatalogCacheService>();
 
-        // Business services.
+        // Business metrics.
+        services.AddSingleton<CatalogMetrics>();
+
+        // Register the actual business service.
+        services.AddScoped<MedicalServiceService>();
+
+        // Decorate the business service with metrics instrumentation.
+        services.AddScoped<IMedicalServiceService>(
+            serviceProvider =>
+                new MetricsInstrumentedMedicalServiceService(
+                    serviceProvider.GetRequiredService<MedicalServiceService>(),
+                    serviceProvider.GetRequiredService<CatalogMetrics>()));
+
+        // Other business services.
         services.AddScoped<
             IServiceCategoryService,
             ServiceCategoryService>();
-
-        services.AddScoped<
-            IMedicalServiceService,
-            MedicalServiceService>();
 
         // AutoMapper.
         services.AddAutoMapper(

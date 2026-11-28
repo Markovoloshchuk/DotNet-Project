@@ -4,6 +4,8 @@ using Catalog.Api.Filters;
 using Catalog.Api.Grpc;
 using Catalog.Api.Validators;
 using Catalog.Bll;
+using Catalog.Bll.Interfaces;
+using Catalog.Bll.Metrics;
 using Catalog.Dal;
 using Catalog.Dal.Persistence;
 using FluentValidation;
@@ -64,7 +66,7 @@ builder.Services.AddDbContext<CatalogDbContext>(
 // Data Access Layer.
 builder.Services.AddCatalogDal();
 
-// Business Logic Layer + Cache + AutoMapper.
+// Business Logic Layer + Cache + AutoMapper + Metrics.
 builder.Services.AddCatalogBll(
     builder.Configuration["AutoMapper:LicenseKey"]);
 
@@ -114,6 +116,35 @@ if (app.Environment.IsDevelopment())
         .GetRequiredService<CatalogDbSeeder>();
 
     await seeder.SeedAsync();
+}
+
+// Initialize the observable gauge from the current database state.
+try
+{
+    await using var scope = app.Services.CreateAsyncScope();
+
+    var medicalServiceService = scope.ServiceProvider
+        .GetRequiredService<IMedicalServiceService>();
+
+    var catalogMetrics = scope.ServiceProvider
+        .GetRequiredService<CatalogMetrics>();
+
+    var medicalServices = await medicalServiceService.GetAllAsync();
+
+    var activeCount = medicalServices.LongCount(
+        medicalService => medicalService.IsActive);
+
+    catalogMetrics.InitializeActiveMedicalServices(activeCount);
+
+    app.Logger.LogInformation(
+        "Initialized active medical services gauge with {Count} services",
+        activeCount);
+}
+catch (Exception exception)
+{
+    app.Logger.LogWarning(
+        exception,
+        "Could not initialize the active medical services gauge from the database");
 }
 
 // Correlation ID middleware.

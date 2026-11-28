@@ -157,7 +157,11 @@ public static class Extensions
             .WithMetrics(metrics =>
             {
                 metrics
-                    .AddMeter(TelemetryNames.CatalogCacheMeter)
+                    .AddMeter(
+                        TelemetryNames.CatalogCacheMeter,
+                        TelemetryNames.AppointmentsMeter,
+                        TelemetryNames.CatalogMeter,
+                        TelemetryNames.PollyMeter)
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
