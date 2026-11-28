@@ -1,9 +1,10 @@
+using System.Diagnostics;
 using System.Text;
 using Catalog.Bll.IntegrationEvents;
 using Catalog.Dal.Persistence;
 using Microsoft.EntityFrameworkCore;
-using RabbitMQ.Client;
 using Platform.ServiceDefaults.Messaging;
+using RabbitMQ.Client;
 
 namespace Catalog.Api.Messaging;
 
@@ -85,8 +86,6 @@ public sealed class OutboxPublisherBackgroundService : BackgroundService
 
         var now = DateTime.UtcNow;
 
-        // Read only messages that have not been published yet
-        // and are ready for another attempt.
         var pendingMessages = await dbContext.OutboxMessages
             .Where(message =>
                 message.ProcessedAtUtc == null
@@ -107,8 +106,6 @@ public sealed class OutboxPublisherBackgroundService : BackgroundService
             "Found {MessageCount} pending Outbox messages.",
             pendingMessages.Count);
 
-        // Enable publisher confirmations.
-        // This allows BasicPublishAsync to wait for broker confirmation.
         var channelOptions = new CreateChannelOptions(
             publisherConfirmationsEnabled: true,
             publisherConfirmationTrackingEnabled: true);
@@ -119,9 +116,36 @@ public sealed class OutboxPublisherBackgroundService : BackgroundService
 
         foreach (var message in pendingMessages)
         {
+            // Start a Producer Activity using the original
+            // Catalog Activity context persisted in the Outbox.
+            using var publishActivity =
+                RabbitMqTraceContext.StartProducerActivity(
+                    message.TraceParent,
+                    RabbitMqTopology.ExchangeName);
+
             try
             {
-                var routingKey = GetRoutingKey(message.EventType);
+                var routingKey = GetRoutingKey(
+                    message.EventType);
+
+                publishActivity?.SetTag(
+                    "messaging.message.id",
+                    message.EventId.ToString("D"));
+
+                publishActivity?.SetTag(
+                    "messaging.rabbitmq.destination.routing_key",
+                    routingKey);
+
+                // Inject the Producer Activity context into headers.
+                // If sampling did not create an Activity, the helper
+                // falls back to the parent TraceParent stored in Outbox.
+                var headers =
+                    RabbitMqTraceContext.CreateMessageHeaders(
+                        message.TraceParent);
+
+                headers["x-correlation-id"] =
+                    Encoding.UTF8.GetBytes(
+                        message.CorrelationId);
 
                 var properties = new BasicProperties
                 {
@@ -135,20 +159,12 @@ public sealed class OutboxPublisherBackgroundService : BackgroundService
 
                     CorrelationId = message.CorrelationId,
 
-                    Headers = new Dictionary<string, object?>
-                    {
-                        ["x-correlation-id"] =
-                            Encoding.UTF8.GetBytes(
-                                message.CorrelationId)
-                    }
+                    Headers = headers
                 };
 
                 var body = Encoding.UTF8.GetBytes(
                     message.Payload);
 
-                // Publish the message to the main Topic Exchange.
-                // mandatory=true ensures that an unroutable message
-                // is returned instead of being silently discarded.
                 await channel.BasicPublishAsync(
                     exchange: RabbitMqTopology.ExchangeName,
                     routingKey: routingKey,
@@ -157,8 +173,10 @@ public sealed class OutboxPublisherBackgroundService : BackgroundService
                     body: body,
                     cancellationToken: cancellationToken);
 
-                // Mark the event as published only after
-                // the broker confirms the publication.
+                // The broker confirmed the publication.
+                publishActivity?.SetStatus(
+                    ActivityStatusCode.Ok);
+
                 message.MarkProcessed(DateTime.UtcNow);
 
                 await dbContext.SaveChangesAsync(
@@ -168,10 +186,12 @@ public sealed class OutboxPublisherBackgroundService : BackgroundService
                     "Outbox message published successfully. " +
                     "EventId: {EventId}, " +
                     "EventType: {EventType}, " +
-                    "RoutingKey: {RoutingKey}",
+                    "RoutingKey: {RoutingKey}, " +
+                    "TraceParent: {TraceParent}",
                     message.EventId,
                     message.EventType,
-                    routingKey);
+                    routingKey,
+                    message.TraceParent);
             }
             catch (OperationCanceledException)
                 when (cancellationToken.IsCancellationRequested)
@@ -180,7 +200,14 @@ public sealed class OutboxPublisherBackgroundService : BackgroundService
             }
             catch (Exception exception)
             {
-                // Preserve the message for a later attempt.
+                publishActivity?.SetStatus(
+                    ActivityStatusCode.Error,
+                    exception.Message);
+
+                publishActivity?.SetTag(
+                    "error.type",
+                    exception.GetType().FullName);
+
                 message.RegisterFailure(
                     exception.ToString(),
                     DateTime.UtcNow);
@@ -207,8 +234,6 @@ public sealed class OutboxPublisherBackgroundService : BackgroundService
                     message.AttemptCount,
                     message.NextAttemptAtUtc);
 
-                // If the channel is closed, do not attempt to
-                // publish the remaining messages through it.
                 if (!channel.IsOpen)
                 {
                     break;

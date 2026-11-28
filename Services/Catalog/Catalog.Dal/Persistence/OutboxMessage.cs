@@ -12,6 +12,8 @@ public sealed class OutboxMessage
 
     public DateTime OccurredAtUtc { get; private set; }
 
+    public string? TraceParent { get; private set; }
+
     public DateTime? ProcessedAtUtc { get; private set; }
 
     public int AttemptCount { get; private set; }
@@ -30,7 +32,8 @@ public sealed class OutboxMessage
         string eventType,
         string correlationId,
         string payload,
-        DateTime occurredAtUtc)
+        DateTime occurredAtUtc,
+        string? traceParent = null)
     {
         if (eventId == Guid.Empty)
         {
@@ -43,11 +46,22 @@ public sealed class OutboxMessage
         ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
         ArgumentException.ThrowIfNullOrWhiteSpace(payload);
 
+        if (traceParent is { Length: > 128 })
+        {
+            throw new ArgumentException(
+                "TraceParent cannot exceed 128 characters.",
+                nameof(traceParent));
+        }
+
         EventId = eventId;
         EventType = eventType;
         CorrelationId = correlationId;
         Payload = payload;
         OccurredAtUtc = EnsureUtc(occurredAtUtc);
+
+        TraceParent = string.IsNullOrWhiteSpace(traceParent)
+            ? null
+            : traceParent;
 
         AttemptCount = 0;
     }

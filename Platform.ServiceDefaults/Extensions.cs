@@ -17,6 +17,7 @@ using Platform.ServiceDefaults.Observability;
 using Serilog;
 using Serilog.Events;
 using Serilog.Formatting.Compact;
+using Platform.ServiceDefaults.Messaging;
 
 namespace Microsoft.Extensions.Hosting;
 
@@ -177,6 +178,7 @@ public static class Extensions
                     .AddSource(builder.Environment.ApplicationName)
                     .AddSource(MongoDbActivitySourceName)
                     .AddSource(TelemetryNames.GrpcActivitySource)
+                    .AddSource(MessagingTelemetry.ActivitySourceName)
 
                     // Business ActivitySources.
                     .AddSource(AppointmentsActivitySourceName)

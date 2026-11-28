@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -50,7 +51,6 @@ public abstract class RabbitMqConsumerBackgroundService
             await _connection.CreateChannelAsync(
                 cancellationToken: stoppingToken);
 
-        // Limit unacknowledged deliveries.
         await channel.BasicQosAsync(
             prefetchSize: 0,
             prefetchCount: PrefetchCount,
@@ -103,13 +103,27 @@ public abstract class RabbitMqConsumerBackgroundService
             return;
         }
 
-        var eventType = eventArgs.BasicProperties.Type ?? string.Empty;
+        // Restore the parent trace context from RabbitMQ headers
+        // and create a Consumer Activity for this delivery.
+        using var consumerActivity =
+            RabbitMqTraceContext.StartConsumerActivity(
+                eventArgs.BasicProperties,
+                QueueName);
 
-        CatalogProductChangedMessage message;
+        consumerActivity?.SetTag(
+            "messaging.rabbitmq.destination.routing_key",
+            eventArgs.RoutingKey);
+
+        consumerActivity?.SetTag(
+            "messaging.rabbitmq.delivery_tag",
+            eventArgs.DeliveryTag);
+
+        var eventType =
+            eventArgs.BasicProperties.Type ?? string.Empty;
 
         try
         {
-            message = CatalogEventMessageReader.Read(
+            var message = CatalogEventMessageReader.Read(
                 eventArgs.Body,
                 eventArgs.BasicProperties);
 
@@ -132,7 +146,7 @@ public abstract class RabbitMqConsumerBackgroundService
                 QueueName,
                 eventArgs.BasicProperties.MessageId);
 
-            // Do not acknowledge. The broker will redeliver it.
+            // Do not acknowledge. RabbitMQ will redeliver it.
             return;
         }
         catch (Exception exception)
@@ -141,6 +155,14 @@ public abstract class RabbitMqConsumerBackgroundService
             {
                 return;
             }
+
+            consumerActivity?.SetStatus(
+                ActivityStatusCode.Error,
+                exception.Message);
+
+            consumerActivity?.SetTag(
+                "error.type",
+                exception.GetType().FullName);
 
             var requeue = IsTransient(exception);
 
@@ -174,11 +196,13 @@ public abstract class RabbitMqConsumerBackgroundService
             return;
         }
 
-        // Acknowledge only after the handler has completed.
         await channel.BasicAckAsync(
             deliveryTag: eventArgs.DeliveryTag,
             multiple: false,
             cancellationToken: stoppingToken);
+
+        consumerActivity?.SetStatus(
+            ActivityStatusCode.Ok);
 
         _logger.LogDebug(
             "Message processed and acknowledged. " +

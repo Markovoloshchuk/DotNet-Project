@@ -23,6 +23,10 @@ public sealed class OutboxMessageConfiguration
         builder.Property(message => message.CorrelationId)
             .HasMaxLength(128)
             .IsRequired();
+        
+        builder.Property(message => message.TraceParent)
+            .HasMaxLength(128)
+            .IsRequired(false);
 
         builder.Property(message => message.Payload)
             .HasColumnType("nvarchar(max)")

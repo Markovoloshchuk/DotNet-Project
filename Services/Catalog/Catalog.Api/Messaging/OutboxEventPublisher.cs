@@ -2,6 +2,7 @@ using System.Text.Json;
 using Catalog.Bll.IntegrationEvents;
 using Catalog.Bll.Interfaces;
 using Catalog.Dal.Persistence;
+using Platform.ServiceDefaults.Messaging;
 
 namespace Catalog.Api.Messaging;
 
@@ -36,28 +37,35 @@ public sealed class OutboxEventPublisher : IEventPublisher
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Serialize using the concrete event type.
         var payload = JsonSerializer.Serialize(
             integrationEvent,
             integrationEvent.GetType(),
             JsonOptions);
 
-        // Store the event in the same scoped DbContext
-        // that is used by Catalog Unit of Work.
+        // Capture the original HTTP/Catalog Activity context
+        // before the Outbox worker publishes the event later.
+        var traceParent =
+            RabbitMqTraceContext.CaptureCurrentTraceParent();
+
         var outboxMessage = new OutboxMessage(
             eventId: integrationEvent.EventId,
             eventType: integrationEvent.GetType().Name,
             correlationId: integrationEvent.CorrelationId,
             payload: payload,
-            occurredAtUtc: integrationEvent.OccurredAt.UtcDateTime);
+            occurredAtUtc: integrationEvent.OccurredAt.UtcDateTime,
+            traceParent: traceParent);
 
         _dbContext.OutboxMessages.Add(outboxMessage);
 
         _logger.LogInformation(
-            "Integration event {EventType} added to Outbox. EventId: {EventId}, CorrelationId: {CorrelationId}",
+            "Integration event {EventType} added to Outbox. " +
+            "EventId: {EventId}, " +
+            "CorrelationId: {CorrelationId}, " +
+            "TraceParent captured: {TraceParentCaptured}",
             integrationEvent.GetType().Name,
             integrationEvent.EventId,
-            integrationEvent.CorrelationId);
+            integrationEvent.CorrelationId,
+            !string.IsNullOrWhiteSpace(traceParent));
 
         // Do NOT call SaveChangesAsync here.
         // The business operation must save the entity and

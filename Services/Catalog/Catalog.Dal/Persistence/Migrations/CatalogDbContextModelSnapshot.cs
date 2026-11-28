@@ -59,6 +59,10 @@ namespace Catalog.Dal.Persistence.Migrations
                     b.Property<DateTime?>("ProcessedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("TraceParent")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
                     b.HasKey("EventId");
 
                     b.HasIndex("ProcessedAtUtc", "NextAttemptAtUtc", "OccurredAtUtc")
