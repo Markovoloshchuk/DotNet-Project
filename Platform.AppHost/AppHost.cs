@@ -1,7 +1,7 @@
 
 var builder = DistributedApplication.CreateBuilder(args);
 
-// SQL initialization scripts for Appointments
+// SQL initialization scripts for Appointments.
 var scriptsDirectory = Path.Combine(
     AppContext.BaseDirectory,
     "db",
@@ -16,7 +16,7 @@ var appointmentsCreationScript = string.Join(
     File.ReadAllText(
         Path.Combine(scriptsDirectory, "seed.sql")));
 
-// SQL Server
+// SQL Server.
 var sqlPassword = builder.AddParameter(
     "sql-password",
     secret: true);
@@ -26,51 +26,52 @@ var sql = builder.AddSqlServer(
         password: sqlPassword)
     .WithDataVolume();
 
-// Connection name: AppointmentsDb
-// Actual database name: ClinicAppointmentsDB
+// Appointments database.
 var appointmentsDb = sql
     .AddDatabase("AppointmentsDb", "ClinicAppointmentsDB")
     .WithCreationScript(appointmentsCreationScript);
 
-// Connection name and actual database name: CatalogDb
+// Catalog database.
 var catalogDb = sql.AddDatabase("CatalogDb");
 
-// MongoDB
+// MongoDB.
 var mongodb = builder.AddMongoDB("mongodb")
     .WithDataVolume();
 
-// Connection name: FeedbackDb
-// Actual database name: ClinicFeedbackDB
+// Feedback database.
 var feedbackDb = mongodb.AddDatabase(
     "FeedbackDb",
     "ClinicFeedbackDB");
 
-// Redis
+// Redis distributed cache.
+// Redis is optional: dependent services must be able
+// to start and operate even when the cache is unavailable.
 var redis = builder
     .AddRedis("redis")
     .WithDataVolume();
 
-// Appointments API
+// Appointments API.
 var appointmentsApi = builder
     .AddProject<Projects.Appointments_Api>("appointments-api")
     .WithReference(appointmentsDb)
     .WaitFor(appointmentsDb);
 
-// Catalog API
+// Catalog API.
+// Redis is referenced but is not a startup dependency.
 var catalogApi = builder
     .AddProject<Projects.Catalog_Api>("catalog-api")
     .WithReference(catalogDb)
     .WithReference(redis)
-    .WaitFor(catalogDb)
-    .WaitFor(redis);
+    .WaitFor(catalogDb);
 
-// Feedback API
+// Feedback API.
 var feedbackApi = builder
     .AddProject<Projects.Feedback_WebApi>("feedback-api")
     .WithReference(feedbackDb)
     .WaitFor(feedbackDb);
 
-// Aggregator
+// Aggregator.
+// Redis is optional and does not block application startup.
 var aggregator = builder
     .AddProject<Projects.Platform_Aggregator>("aggregator")
     .WithReference(appointmentsApi)
@@ -79,10 +80,9 @@ var aggregator = builder
     .WithReference(redis)
     .WaitFor(appointmentsApi)
     .WaitFor(catalogApi)
-    .WaitFor(feedbackApi)
-    .WaitFor(redis);
+    .WaitFor(feedbackApi);
 
-// API Gateway
+// API Gateway.
 builder
     .AddProject<Projects.Platform_ApiGateway>("gateway")
     .WithReference(appointmentsApi)
