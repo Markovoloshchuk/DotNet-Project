@@ -29,37 +29,22 @@ public sealed class ProductReviewCatalogEventHandler
         CancellationToken ct = default)
     {
         var eventId = message.EventId.ToString("D");
-
-        // Fast idempotency check.
-        var alreadyProcessed = await _context.ProcessedEvents
-            .Find(item => item.EventId == eventId)
-            .AnyAsync(ct);
-
-        if (alreadyProcessed)
-        {
-            _logger.LogInformation(
-                "Duplicate Catalog event ignored by Feedback. " +
-                "EventId: {EventId}.",
-                eventId);
-
-            return;
-        }
+        var correlationId = message.CorrelationId;
+        var productId = message.ProductId;
 
         var occurredAtUtc = DateTime.SpecifyKind(
             message.OccurredAt.UtcDateTime,
             DateTimeKind.Utc);
 
-        // MongoDB Date stores milliseconds. Ticks preserve the
-        // higher precision of DateTimeOffset for ordering events.
         var occurredAtTicks = occurredAtUtc.Ticks;
 
-        // Update all reviews of this product, but only if the
-        // incoming event is not older than the last applied event.
+        // Update all reviews of this product, but do not overwrite
+        // data that was already updated by a newer Catalog event.
         var filter = new BsonDocument
         {
             {
                 "productId",
-                new BsonInt64(message.ProductId)
+                new BsonInt64(productId)
             },
             {
                 "$or",
@@ -101,34 +86,6 @@ public sealed class ProductReviewCatalogEventHandler
             }
         };
 
-        var updateResult = await _context.ProductReviews
-            .UpdateManyAsync(
-                filter,
-                update,
-                cancellationToken: ct);
-
-        _logger.LogInformation(
-            "Feedback updated product reviews from Catalog event. " +
-            "EventId: {EventId}, ProductId: {ProductId}, " +
-            "ProductName: {ProductName}, Matched: {MatchedCount}, " +
-            "Modified: {ModifiedCount}.",
-            eventId,
-            message.ProductId,
-            message.ProductName,
-            updateResult.MatchedCount,
-            updateResult.ModifiedCount);
-
-        if (updateResult.MatchedCount == 0)
-        {
-            _logger.LogWarning(
-                "No ProductReviews were found for ProductId {ProductId}. " +
-                "The event will still be marked as processed.",
-                message.ProductId);
-        }
-
-        // Store the idempotency marker only after UpdateMany succeeds.
-        // If the process crashes before this insert, replaying the
-        // event is safe: the update is deterministic and timestamp-guarded.
         var processedEvent = new ProcessedCatalogEventDocument
         {
             EventId = eventId,
@@ -136,21 +93,136 @@ public sealed class ProductReviewCatalogEventHandler
             ProcessedAtUtc = DateTime.UtcNow
         };
 
+        using var session = await _context.Client.StartSessionAsync(
+            cancellationToken: ct);
+
+        session.StartTransaction();
+
         try
         {
+            // Idempotency check inside the transaction.
+            var alreadyProcessed = await _context.ProcessedEvents
+                .Find(
+                    session,
+                    item => item.EventId == eventId)
+                .AnyAsync(ct);
+
+            if (alreadyProcessed)
+            {
+                await session.CommitTransactionAsync(ct);
+
+                _logger.LogInformation(
+                    "Duplicate Catalog event ignored by Feedback. " +
+                    "EventId: {EventId}, EventType: {EventType}, " +
+                    "ProductId: {ProductId}, " +
+                    "CorrelationId: {CorrelationId}.",
+                    eventId,
+                    eventType,
+                    productId,
+                    correlationId);
+
+                return;
+            }
+
+            // Business update inside the transaction.
+            var updateResult = await _context.ProductReviews
+                .UpdateManyAsync(
+                    session,
+                    filter,
+                    update,
+                    cancellationToken: ct);
+
+            // Idempotency marker inside the SAME transaction.
             await _context.ProcessedEvents.InsertOneAsync(
+                session,
                 processedEvent,
                 cancellationToken: ct);
+
+            // Both operations become visible together.
+            await session.CommitTransactionAsync(ct);
+
+            if (updateResult.MatchedCount == 0)
+            {
+                _logger.LogWarning(
+                    "No ProductReviews were found for Catalog event. " +
+                    "EventId: {EventId}, EventType: {EventType}, " +
+                    "ProductId: {ProductId}, " +
+                    "CorrelationId: {CorrelationId}.",
+                    eventId,
+                    eventType,
+                    productId,
+                    correlationId);
+            }
+
+            _logger.LogInformation(
+                "Catalog event processed successfully by Feedback. " +
+                "EventId: {EventId}, EventType: {EventType}, " +
+                "ProductId: {ProductId}, ProductName: {ProductName}, " +
+                "CorrelationId: {CorrelationId}, " +
+                "Matched: {MatchedCount}, Modified: {ModifiedCount}.",
+                eventId,
+                eventType,
+                productId,
+                message.ProductName,
+                correlationId,
+                updateResult.MatchedCount,
+                updateResult.ModifiedCount);
         }
         catch (MongoWriteException exception)
             when (exception.WriteError?.Code == 11000)
         {
-            // Another delivery may have inserted the same EventId.
-            // The product update is idempotent, so this is safe.
+            await AbortTransactionSafelyAsync(session);
+
+            // A concurrent transaction may have inserted
+            // the same EventId. The unique _id prevents duplication.
             _logger.LogInformation(
-                "Catalog event was concurrently marked as processed. " +
-                "EventId: {EventId}.",
-                eventId);
+                exception,
+                "Duplicate Catalog event detected during Feedback processing. " +
+                "EventId: {EventId}, EventType: {EventType}, " +
+                "ProductId: {ProductId}, " +
+                "CorrelationId: {CorrelationId}.",
+                eventId,
+                eventType,
+                productId,
+                correlationId);
+        }
+        catch (Exception exception)
+        {
+            await AbortTransactionSafelyAsync(session);
+
+            _logger.LogError(
+                exception,
+                "Failed to process Catalog event in Feedback. " +
+                "EventId: {EventId}, EventType: {EventType}, " +
+                "ProductId: {ProductId}, " +
+                "CorrelationId: {CorrelationId}.",
+                eventId,
+                eventType,
+                productId,
+                correlationId);
+
+            throw;
+        }
+    }
+
+    private async Task AbortTransactionSafelyAsync(
+        IClientSessionHandle session)
+    {
+        if (!session.IsInTransaction)
+        {
+            return;
+        }
+
+        try
+        {
+            await session.AbortTransactionAsync(
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Failed to abort Feedback MongoDB transaction.");
         }
     }
 }

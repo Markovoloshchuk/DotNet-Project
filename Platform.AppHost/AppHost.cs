@@ -34,8 +34,11 @@ var appointmentsDb = sql
 var catalogDb = sql.AddDatabase("CatalogDb");
 
 // MongoDB.
+#pragma warning disable ASPIREMONGODB001
 var mongodb = builder.AddMongoDB("mongodb")
-    .WithDataVolume();
+    .WithDataVolume()
+    .WithReplicaSet();
+#pragma warning restore ASPIREMONGODB001
 
 // Feedback database.
 var feedbackDb = mongodb.AddDatabase(

@@ -8,6 +8,8 @@ namespace Feedback.Infrastructure.Persistence;
 
 public sealed class MongoDbContext
 {
+    public IMongoClient Client { get; }
+
     public IMongoDatabase Database { get; }
 
     public IMongoCollection<PatientReview> PatientReviews { get; }
@@ -16,10 +18,8 @@ public sealed class MongoDbContext
 
     public IMongoCollection<ConsultationNote> ConsultationNotes { get; }
 
-    // Separate collection for reviews about Catalog products/services.
     public IMongoCollection<BsonDocument> ProductReviews { get; }
 
-    // Idempotency records for Catalog integration events.
     public IMongoCollection<ProcessedCatalogEventDocument>
         ProcessedEvents { get; }
 
@@ -27,9 +27,11 @@ public sealed class MongoDbContext
         IMongoClient client,
         IOptions<FeedbackDatabaseSettings> options)
     {
+        Client = client;
+
         var settings = options.Value;
 
-        Database = client.GetDatabase(settings.DatabaseName);
+        Database = Client.GetDatabase(settings.DatabaseName);
 
         PatientReviews = Database.GetCollection<PatientReview>(
             settings.PatientReviewsCollection);

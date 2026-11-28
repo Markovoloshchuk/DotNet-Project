@@ -28,17 +28,20 @@ public sealed class AppointmentsCatalogEventHandler
         string eventType,
         CancellationToken ct = default)
     {
+        var eventId = message.EventId;
+        var correlationId = message.CorrelationId;
+        var productId = message.ProductId;
+
         await _unitOfWork.BeginTransactionAsync(
             IsolationLevel.Serializable,
             ct);
 
         try
         {
-            // Idempotency check and business update run
-            // inside the same SQL transaction.
+            // Idempotency check inside the SQL transaction.
             var alreadyProcessed =
                 await _unitOfWork.ProcessedEvents.ExistsAsync(
-                    message.EventId,
+                    eventId,
                     ct);
 
             if (alreadyProcessed)
@@ -46,15 +49,21 @@ public sealed class AppointmentsCatalogEventHandler
                 await _unitOfWork.CommitAsync(ct);
 
                 _logger.LogInformation(
-                    "Duplicate Catalog event ignored. EventId: {EventId}.",
-                    message.EventId);
+                    "Duplicate Catalog event ignored by Appointments. " +
+                    "EventId: {EventId}, EventType: {EventType}, " +
+                    "ProductId: {ProductId}, " +
+                    "CorrelationId: {CorrelationId}.",
+                    eventId,
+                    eventType,
+                    productId,
+                    correlationId);
 
                 return;
             }
 
             // Update the local Products replica.
             await _unitOfWork.Products.UpsertFromCatalogAsync(
-                productId: message.ProductId,
+                productId: productId,
                 productName: message.ProductName,
                 price: message.Price,
                 occurredAtUtc: message.OccurredAt.UtcDateTime,
@@ -62,34 +71,40 @@ public sealed class AppointmentsCatalogEventHandler
 
             // Save the idempotency marker in the same transaction.
             await _unitOfWork.ProcessedEvents.AddAsync(
-                message.EventId,
+                eventId,
                 eventType,
                 ct);
 
             await _unitOfWork.CommitAsync(ct);
 
             _logger.LogInformation(
-                "Catalog event processed by Appointments. " +
-                "EventId: {EventId}, ProductId: {ProductId}, " +
-                "ProductName: {ProductName}, Price: {Price}.",
-                message.EventId,
-                message.ProductId,
+                "Catalog event processed successfully by Appointments. " +
+                "EventId: {EventId}, EventType: {EventType}, " +
+                "ProductId: {ProductId}, ProductName: {ProductName}, " +
+                "Price: {Price}, CorrelationId: {CorrelationId}.",
+                eventId,
+                eventType,
+                productId,
                 message.ProductName,
-                message.Price);
+                message.Price,
+                correlationId);
         }
         catch (SqlException exception)
             when (exception.Number is 2601 or 2627)
         {
-            // A concurrent delivery may have inserted the same EventId.
-            // Roll back and treat the duplicate as already processed.
             await _unitOfWork.RollbackAsync(
                 CancellationToken.None);
 
             _logger.LogInformation(
                 exception,
-                "Duplicate Catalog event was detected by the database. " +
-                "EventId: {EventId}.",
-                message.EventId);
+                "Duplicate Catalog event detected by SQL Server. " +
+                "EventId: {EventId}, EventType: {EventType}, " +
+                "ProductId: {ProductId}, " +
+                "CorrelationId: {CorrelationId}.",
+                eventId,
+                eventType,
+                productId,
+                correlationId);
         }
         catch (Exception exception)
         {
@@ -99,9 +114,13 @@ public sealed class AppointmentsCatalogEventHandler
             _logger.LogError(
                 exception,
                 "Failed to process Catalog event in Appointments. " +
-                "EventId: {EventId}, ProductId: {ProductId}.",
-                message.EventId,
-                message.ProductId);
+                "EventId: {EventId}, EventType: {EventType}, " +
+                "ProductId: {ProductId}, " +
+                "CorrelationId: {CorrelationId}.",
+                eventId,
+                eventType,
+                productId,
+                correlationId);
 
             throw;
         }
