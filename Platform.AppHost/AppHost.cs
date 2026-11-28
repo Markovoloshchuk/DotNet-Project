@@ -43,37 +43,45 @@ var feedbackDb = mongodb.AddDatabase(
     "ClinicFeedbackDB");
 
 // Redis distributed cache.
-// Redis is optional: dependent services must be able
-// to start and operate even when the cache is unavailable.
 var redis = builder
     .AddRedis("redis")
     .WithDataVolume();
+
+// RabbitMQ message broker.
+var rabbitMq = builder
+    .AddRabbitMQ("messaging")
+    .WithDataVolume()
+    .WithManagementPlugin(port: 15672);
 
 // Appointments API.
 var appointmentsApi = builder
     .AddProject<Projects.Appointments_Api>("appointments-api")
     .WithReference(appointmentsDb)
+    .WithReference(rabbitMq)
     .WithHttpHealthCheck("/health")
-    .WaitFor(appointmentsDb);
+    .WaitFor(appointmentsDb)
+    .WaitFor(rabbitMq);
 
 // Catalog API.
-// Redis is referenced but is not a startup dependency.
 var catalogApi = builder
     .AddProject<Projects.Catalog_Api>("catalog-api")
     .WithReference(catalogDb)
     .WithReference(redis)
+    .WithReference(rabbitMq)
     .WithHttpHealthCheck("/health")
-    .WaitFor(catalogDb);
+    .WaitFor(catalogDb)
+    .WaitFor(rabbitMq);
 
 // Feedback API.
 var feedbackApi = builder
     .AddProject<Projects.Feedback_WebApi>("feedback-api")
     .WithReference(feedbackDb)
+    .WithReference(rabbitMq)
     .WithHttpHealthCheck("/health")
-    .WaitFor(feedbackDb);
+    .WaitFor(feedbackDb)
+    .WaitFor(rabbitMq);
 
 // Aggregator.
-// Redis is optional and does not block application startup.
 var aggregator = builder
     .AddProject<Projects.Platform_Aggregator>("aggregator")
     .WithReference(appointmentsApi)

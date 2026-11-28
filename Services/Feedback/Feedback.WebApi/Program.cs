@@ -6,10 +6,18 @@ using Feedback.WebApi.ExceptionHandling;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Platform.ServiceDefaults;
+using Platform.ServiceDefaults.Messaging;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+
+// RabbitMQ client.
+// Aspire registers one IConnection for the application.
+builder.AddRabbitMQClient("messaging");
+
+// Automatically declare exchanges, queues and bindings.
+builder.Services.AddHostedService<RabbitMqTopologyHostedService>();
 
 // MongoDB connection from Aspire.
 var feedbackConnectionString =

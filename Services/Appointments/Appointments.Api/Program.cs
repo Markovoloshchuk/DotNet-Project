@@ -1,4 +1,3 @@
-
 using Appointments.Api.Grpc;
 using Appointments.Api.Middleware;
 using Appointments.Bll;
@@ -8,6 +7,7 @@ using Appointments.Domain.Constants;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Platform.ServiceDefaults;
+using Platform.ServiceDefaults.Messaging;
 using Platform.ServiceDefaults.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -22,6 +22,13 @@ builder.WebHost.ConfigureKestrel(options =>
 });
 
 builder.AddServiceDefaults();
+
+// RabbitMQ client.
+// Aspire registers one IConnection for the application.
+builder.AddRabbitMQClient("messaging");
+
+// Automatically declare exchanges, queues and bindings.
+builder.Services.AddHostedService<RabbitMqTopologyHostedService>();
 
 // Connection string.
 var connectionString =
