@@ -1,6 +1,7 @@
 using Feedback.Domain.Entities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Feedback.Infrastructure.Persistence;
@@ -14,6 +15,7 @@ public sealed class IndexCreationService(
         await CreatePatientReviewIndexes(ct);
         await CreateDoctorDiscussionIndexes(ct);
         await CreateConsultationNoteIndexes(ct);
+        await CreateProductReviewIndexes(ct);
 
         logger.LogInformation(
             "MongoDB indexes successfully created.");
@@ -121,6 +123,22 @@ public sealed class IndexCreationService(
                         Name = "noteId_1"
                     })
             },
+            cancellationToken: ct);
+    }
+
+    private async Task CreateProductReviewIndexes(
+        CancellationToken ct)
+    {
+        var keys = Builders<BsonDocument>.IndexKeys;
+
+        await context.ProductReviews.Indexes.CreateOneAsync(
+            new CreateIndexModel<BsonDocument>(
+                keys.Ascending("productId")
+                    .Ascending("lastCatalogEventAtTicks"),
+                new CreateIndexOptions
+                {
+                    Name = "productId_1_lastCatalogEventAtTicks_1"
+                }),
             cancellationToken: ct);
     }
 

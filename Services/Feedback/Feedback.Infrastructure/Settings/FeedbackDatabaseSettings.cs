@@ -18,4 +18,10 @@ public sealed class FeedbackDatabaseSettings
 
     public string ConsultationNotesCollection { get; set; } =
         "ConsultationNotes";
+
+    public string ProductReviewsCollection { get; set; } =
+        "ProductReviews";
+
+    public string ProcessedEventsCollection { get; set; } =
+        "ProcessedEvents";
 }

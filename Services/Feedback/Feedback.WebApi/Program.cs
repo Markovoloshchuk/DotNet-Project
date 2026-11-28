@@ -3,6 +3,7 @@ using Feedback.Application.Common.Mappings;
 using Feedback.Infrastructure;
 using Feedback.Infrastructure.Settings;
 using Feedback.WebApi.ExceptionHandling;
+using Feedback.WebApi.Messaging;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Platform.ServiceDefaults;
@@ -50,6 +51,16 @@ builder.Services.AddAutoMapper(cfg =>
 
 // Infrastructure: MongoDB, repositories, seeders, indexes.
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Catalog event handler.
+builder.Services.AddScoped<
+    ProductReviewCatalogEventHandler>();
+
+// RabbitMQ consumer.
+// Registered after Infrastructure hosted services so that MongoDB
+// indexes and existing seeders are initialized first.
+builder.Services.AddHostedService<
+    FeedbackCatalogConsumer>();
 
 // MongoDB Health Check.
 // MongoClient is registered as a singleton by AddInfrastructure.
