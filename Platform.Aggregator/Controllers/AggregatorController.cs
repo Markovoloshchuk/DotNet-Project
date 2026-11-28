@@ -1,7 +1,9 @@
+
 using System.Net;
 using Grpc.Core;
 using GrpcStatusCode = Grpc.Core.StatusCode;
 using Microsoft.AspNetCore.Mvc;
+using Platform.Aggregator.Exceptions;
 using Platform.Aggregator.Models;
 using Platform.Aggregator.Services;
 
@@ -46,6 +48,41 @@ public sealed class AggregatorController : ControllerBase
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (CatalogDependencyException exception)
+        {
+            var isTimeout = exception.InnerException switch
+            {
+                RpcException
+                {
+                    StatusCode: GrpcStatusCode.DeadlineExceeded
+                } => true,
+
+                OperationCanceledException => true,
+
+                TimeoutException => true,
+
+                _ => false
+            };
+
+            var statusCode = isTimeout
+                ? StatusCodes.Status504GatewayTimeout
+                : StatusCodes.Status502BadGateway;
+
+            return StatusCode(
+                statusCode,
+                new ProblemDetails
+                {
+                    Title = isTimeout
+                        ? "Catalog service timeout"
+                        : "Catalog service unavailable",
+
+                    Detail = isTimeout
+                        ? "The required Catalog service did not respond in time."
+                        : "The required Catalog service could not provide medical service data.",
+
+                    Status = statusCode
+                });
         }
         catch (RpcException)
             when (cancellationToken.IsCancellationRequested)

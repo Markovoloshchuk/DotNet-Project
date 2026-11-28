@@ -6,6 +6,7 @@ using Catalog.Api.Grpc.Contracts;
 using Grpc.Core;
 using Microsoft.Extensions.Caching.Distributed;
 using Platform.Aggregator.Clients;
+using Platform.Aggregator.Exceptions;
 using Platform.Aggregator.Models;
 using Platform.Aggregator.Resilience;
 using Polly.CircuitBreaker;
@@ -99,10 +100,11 @@ public sealed class AppointmentAggregationService
             "Appointment {AppointmentId} retrieved through gRPC",
             appointmentId);
 
-        // Step 3: Retrieve Catalog and Feedback concurrently.
-        var catalogTask = TryGetOptionalAsync(
-            "Catalog",
-            ct => GetCatalogAsync(appointment, ct),
+        // Step 3: Retrieve required Catalog data and optional Feedback data.
+        // Both operations run concurrently, but only Feedback can degrade
+        // the aggregation into a partial response.
+        var catalogTask = GetRequiredCatalogAsync(
+            appointment,
             cancellationToken);
 
         var feedbackTask = TryGetOptionalAsync(
@@ -113,19 +115,12 @@ public sealed class AppointmentAggregationService
                 ct),
             cancellationToken);
 
-        var optionalResults = await Task.WhenAll(
-            catalogTask,
-            feedbackTask);
+        await Task.WhenAll(catalogTask, feedbackTask);
 
-        var catalogResult = optionalResults[0];
-        var feedbackResult = optionalResults[1];
+        var catalogData = await catalogTask;
+        var feedbackResult = await feedbackTask;
 
         var warnings = new List<string>();
-
-        if (catalogResult.Warning is not null)
-        {
-            warnings.Add(catalogResult.Warning);
-        }
 
         if (feedbackResult.Warning is not null)
         {
@@ -135,7 +130,7 @@ public sealed class AppointmentAggregationService
         // Step 4: Map the gRPC response to the existing HTTP response model.
         var result = new AppointmentFullResponse(
             Appointment: MapAppointment(appointment),
-            Catalog: catalogResult.Data,
+            Catalog: catalogData,
             Feedback: feedbackResult.Data,
             Warnings: warnings);
 
@@ -162,6 +157,35 @@ public sealed class AppointmentAggregationService
             warnings.Count);
 
         return result;
+    }
+
+    private async Task<JsonElement> GetRequiredCatalogAsync(
+        AppointmentResponse appointment,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await GetCatalogAsync(
+                appointment,
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+            when (exception is not OutOfMemoryException
+                  && exception is not StackOverflowException)
+        {
+            _logger.LogError(
+                exception,
+                "Required Catalog dependency failed for appointment.");
+
+            throw new CatalogDependencyException(
+                "The required Catalog dependency failed.",
+                exception);
+        }
     }
 
     private async Task<JsonElement> GetCatalogAsync(

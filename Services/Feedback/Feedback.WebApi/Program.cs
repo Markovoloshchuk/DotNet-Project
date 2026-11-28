@@ -54,7 +54,7 @@ builder.Services
                 .Value.DatabaseName,
         name: "feedback-mongodb",
         failureStatus: HealthStatus.Unhealthy,
-        tags: ["ready"],
+        tags: ["ready", "database"],
         timeout: TimeSpan.FromSeconds(5));
 
 // Global exception handling.

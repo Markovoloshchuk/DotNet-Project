@@ -1,9 +1,12 @@
+
 using Catalog.Api.Data;
 using Catalog.Api.Exceptions;
 using Catalog.Api.Filters;
 using Catalog.Api.Grpc;
 using Catalog.Api.Validators;
 using Catalog.Bll;
+using Catalog.Bll.Interfaces;
+using Catalog.Bll.Metrics;
 using Catalog.Dal;
 using Catalog.Dal.Persistence;
 using FluentValidation;
@@ -52,7 +55,7 @@ healthChecks.AddSqlServer(
     connectionString,
     name: "catalog-sql",
     failureStatus: HealthStatus.Unhealthy,
-    tags: ["ready"],
+    tags: ["ready", "database"],
     timeout: TimeSpan.FromSeconds(5));
 
 if (!string.IsNullOrWhiteSpace(redisConnectionString))
@@ -156,6 +159,22 @@ if (app.Environment.IsDevelopment())
         .GetRequiredService<CatalogDbSeeder>();
 
     await seeder.SeedAsync();
+}
+
+// Initialize the Gauge with the actual number of active medical services.
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var medicalService = scope.ServiceProvider
+        .GetRequiredService<IMedicalServiceService>();
+
+    var services = await medicalService.GetAllAsync();
+
+    var activeCount = services.LongCount(service => service.IsActive);
+
+    var metrics = scope.ServiceProvider
+        .GetRequiredService<CatalogMetrics>();
+
+    metrics.InitializeActiveMedicalServices(activeCount);
 }
 
 // Correlation ID middleware.

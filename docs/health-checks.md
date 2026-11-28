@@ -1,3 +1,4 @@
+
 # Health Checks
 
 ## Endpoints
@@ -15,6 +16,13 @@ Health endpoints return JSON with:
 - Individual check durations.
 - Descriptions and diagnostic data.
 
+Health checks for SQL Server and MongoDB use both `ready` and
+`database` tags. The additional `database` tag identifies checks
+that validate the application's persistent data stores.
+
+Redis checks use the `ready` tag because Redis is an optional cache,
+not a primary database dependency.
+
 HTTP status mapping:
 
 | Health status | HTTP status |
@@ -25,19 +33,19 @@ HTTP status mapping:
 
 ## Appointments API
 
-| Check | Dependency | Timeout | Failure status |
-|---|---|---:|---|
-| `appointments-sql` | SQL Server | 5 s | Unhealthy |
+| Check | Dependency | Timeout | Tags | Failure status |
+|---|---|---:|---|---|
+| `appointments-sql` | SQL Server | 5 s | `ready`, `database` | Unhealthy |
 
 The gRPC Health Checking Protocol reports readiness based on checks
 tagged `ready`.
 
 ## Catalog API
 
-| Check | Dependency | Timeout | Failure status |
-|---|---|---:|---|
-| `catalog-sql` | SQL Server | 5 s | Unhealthy |
-| `catalog-redis` | Redis | 5 s | Degraded |
+| Check | Dependency | Timeout | Tags | Failure status |
+|---|---|---:|---|---|
+| `catalog-sql` | SQL Server | 5 s | `ready`, `database` | Unhealthy |
+| `catalog-redis` | Redis | 5 s | `ready` | Degraded |
 
 Redis is an optional cache dependency. Its unavailability does not make
 the Catalog service unhealthy.
@@ -47,17 +55,17 @@ tagged `ready`. A Redis Degraded result does not cause gRPC NotServing.
 
 ## Feedback API
 
-| Check | Dependency | Timeout | Failure status |
-|---|---|---:|---|
-| `feedback-mongodb` | MongoDB | 5 s | Unhealthy |
+| Check | Dependency | Timeout | Tags | Failure status |
+|---|---|---:|---|---|
+| `feedback-mongodb` | MongoDB | 5 s | `ready`, `database` | Unhealthy |
 
 ## Aggregator
 
-| Check | Dependency | Timeout | Failure status |
-|---|---|---:|---|
-| `appointments-grpc` | Appointments gRPC Health | 2 s | Unhealthy |
-| `catalog-grpc` | Catalog gRPC Health | 2 s | Unhealthy |
-| `aggregator-redis` | Redis | 5 s | Degraded |
+| Check | Dependency | Timeout | Tags | Failure status |
+|---|---|---:|---|---|
+| `appointments-grpc` | Appointments gRPC Health | 2 s | `ready` | Unhealthy |
+| `catalog-grpc` | Catalog gRPC Health | 2 s | `ready` | Unhealthy |
+| `aggregator-redis` | Redis | 5 s | `ready` | Degraded |
 
 gRPC dependency checks use the standard gRPC Health Checking Protocol.
 The RPC deadline is two seconds. RpcException results in Unhealthy.

@@ -1,6 +1,10 @@
+
 using Appointments.Api.Grpc;
 using Appointments.Api.Middleware;
 using Appointments.Bll;
+using Appointments.Bll.Interfaces;
+using Appointments.Bll.Metrics;
+using Appointments.Domain.Constants;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Platform.ServiceDefaults;
@@ -32,7 +36,7 @@ builder.Services
         connectionString,
         name: "appointments-sql",
         failureStatus: HealthStatus.Unhealthy,
-        tags: ["ready"],
+        tags: ["ready", "database"],
         timeout: TimeSpan.FromSeconds(5));
 
 // Controllers.
@@ -75,6 +79,26 @@ builder.Services.AddAppointmentsBll(
     builder.Configuration["AutoMapper:LicenseKey"]);
 
 var app = builder.Build();
+
+// Initialize the Gauge with the actual number of scheduled appointments.
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var appointmentService = scope.ServiceProvider
+        .GetRequiredService<IAppointmentService>();
+
+    var appointments = await appointmentService.GetAllAsync();
+
+    var scheduledCount = appointments.LongCount(appointment =>
+        string.Equals(
+            appointment.Status,
+            AppointmentStatuses.Scheduled,
+            StringComparison.OrdinalIgnoreCase));
+
+    var metrics = scope.ServiceProvider
+        .GetRequiredService<AppointmentMetrics>();
+
+    metrics.InitializeScheduledAppointments(scheduledCount);
+}
 
 // Correlation ID middleware.
 app.UseMiddleware<CorrelationIdMiddleware>();
