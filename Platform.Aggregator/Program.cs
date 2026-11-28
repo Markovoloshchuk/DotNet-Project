@@ -29,15 +29,18 @@ builder.Services.AddSwaggerGen();
 // ProblemDetails.
 builder.Services.AddProblemDetails();
 
-// Service addresses from Aspire Service Discovery.
-var appointmentsAddress = GetServiceAddress(
+// gRPC service addresses.
+// gRPC requires a regular HTTP or HTTPS URI.
+// Aspire injects physical endpoints through service references.
+var appointmentsAddress = GetGrpcServiceAddress(
     builder.Configuration,
-    "Services:Appointments");
+    "appointments-api");
 
-var catalogAddress = GetServiceAddress(
+var catalogAddress = GetGrpcServiceAddress(
     builder.Configuration,
-    "Services:Catalog");
+    "catalog-api");
 
+// Feedback uses HTTP, so Aspire Service Discovery URI is supported.
 var feedbackAddress = GetServiceAddress(
     builder.Configuration,
     "Services:Feedback");
@@ -230,6 +233,52 @@ app.MapDefaultEndpoints();
 
 app.Run();
 
+
+// Resolves an actual endpoint injected by Aspire.
+// gRPC does not support the composite https+http scheme.
+static Uri GetGrpcServiceAddress(
+    IConfiguration configuration,
+    string serviceName)
+{
+    var httpsKey = $"services:{serviceName}:https:0";
+    var httpKey = $"services:{serviceName}:http:0";
+
+    // Prefer HTTPS, use HTTP only as a fallback.
+    var value =
+        configuration[httpsKey]
+        ?? configuration[httpKey];
+
+    if (string.IsNullOrWhiteSpace(value))
+    {
+        throw new InvalidOperationException(
+            $"No Aspire endpoint was found for '{serviceName}'. " +
+            $"Expected configuration key '{httpsKey}' or '{httpKey}'. " +
+            "Check WithReference in Platform.AppHost.");
+    }
+
+    if (!Uri.TryCreate(
+            value,
+            UriKind.Absolute,
+            out var address))
+    {
+        throw new InvalidOperationException(
+            $"The Aspire endpoint for '{serviceName}' is invalid: {value}");
+    }
+
+    if (address.Scheme != Uri.UriSchemeHttps
+        && address.Scheme != Uri.UriSchemeHttp)
+    {
+        throw new InvalidOperationException(
+            $"Unsupported gRPC endpoint scheme '{address.Scheme}'. " +
+            "Only HTTP and HTTPS are supported.");
+    }
+
+    return address;
+}
+
+
+// Returns the configured Service Discovery address.
+// Used only by the HTTP Feedback client.
 static Uri GetServiceAddress(
     IConfiguration configuration,
     string key)
