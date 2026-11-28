@@ -1,3 +1,4 @@
+
 var builder = DistributedApplication.CreateBuilder(args);
 
 // SQL initialization scripts for Appointments.
@@ -32,6 +33,11 @@ var appointmentsDb = sql
 
 // Catalog database.
 var catalogDb = sql.AddDatabase("CatalogDb");
+
+// ★ Identity database.
+var identityDb = sql.AddDatabase(
+    "IdentityDb",
+    "ClinicIdentityDb");
 
 // MongoDB.
 #pragma warning disable ASPIREMONGODB001
@@ -83,6 +89,13 @@ var feedbackApi = builder
     .WithHttpHealthCheck("/health")
     .WaitFor(feedbackDb)
     .WaitFor(rabbitMq);
+
+// ★ Auth Service.
+var authApi = builder
+    .AddProject<Projects.Auth_Api>("auth-api")
+    .WithReference(identityDb)
+    .WithHttpHealthCheck("/health")
+    .WaitFor(identityDb);
 
 // Aggregator.
 var aggregator = builder
