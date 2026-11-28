@@ -1,4 +1,5 @@
 using Appointments.Api.Grpc;
+using Appointments.Api.Messaging;
 using Appointments.Api.Middleware;
 using Appointments.Bll;
 using Appointments.Bll.Interfaces;
@@ -84,6 +85,18 @@ builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddAppointmentsBll(
     connectionString,
     builder.Configuration["AutoMapper:LicenseKey"]);
+
+// Create local Catalog synchronization tables if they do not exist.
+builder.Services.AddHostedService<
+    AppointmentsCatalogSchemaHostedService>();
+
+// Scoped business handler.
+builder.Services.AddScoped<
+    AppointmentsCatalogEventHandler>();
+
+// RabbitMQ consumer.
+builder.Services.AddHostedService<
+    AppointmentsCatalogConsumer>();
 
 var app = builder.Build();
 

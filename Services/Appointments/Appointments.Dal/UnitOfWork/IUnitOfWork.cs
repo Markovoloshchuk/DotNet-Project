@@ -11,10 +11,13 @@ public interface IUnitOfWork : IAsyncDisposable
 
     IAppointmentServiceRepository AppointmentServices { get; }
 
+    IProductRepository Products { get; }
+
+    IProcessedEventRepository ProcessedEvents { get; }
+
     Task BeginTransactionAsync(
         IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
-        CancellationToken ct = default
-    );
+        CancellationToken ct = default);
 
     Task CommitAsync(CancellationToken ct = default);
 
