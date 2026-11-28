@@ -1,8 +1,10 @@
+
 using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ServiceDiscovery;
 using OpenTelemetry;
@@ -54,10 +56,18 @@ public static class Extensions
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
 
+        // Standard resilience handler for all HttpClient instances.
         builder.Services.ConfigureHttpClientDefaults(http =>
         {
             http.AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
-            http.AddStandardResilienceHandler();
+
+            http.AddStandardResilienceHandler(options =>
+            {
+                // Do not retry POST, PUT, PATCH, DELETE and CONNECT.
+                // gRPC retries are configured separately through ServiceConfig.
+                options.Retry.DisableForUnsafeHttpMethods();
+            });
+
             http.AddServiceDiscovery();
         });
 

@@ -1,3 +1,4 @@
+
 using System.Globalization;
 using System.Text.Json;
 using Appointments.Api.Grpc.Contracts;
@@ -6,6 +7,8 @@ using Grpc.Core;
 using Microsoft.Extensions.Caching.Distributed;
 using Platform.Aggregator.Clients;
 using Platform.Aggregator.Models;
+using Platform.Aggregator.Resilience;
+using Polly.CircuitBreaker;
 
 namespace Platform.Aggregator.Services;
 
@@ -31,6 +34,9 @@ public sealed class AppointmentAggregationService
     private readonly CatalogGrpc.CatalogGrpcClient
         _catalogClient;
 
+    private readonly CatalogGrpcCircuitBreaker
+        _catalogCircuitBreaker;
+
     private readonly FeedbackClient _feedbackClient;
 
     private readonly IDistributedCache _distributedCache;
@@ -40,12 +46,14 @@ public sealed class AppointmentAggregationService
     public AppointmentAggregationService(
         AppointmentsGrpc.AppointmentsGrpcClient appointmentsClient,
         CatalogGrpc.CatalogGrpcClient catalogClient,
+        CatalogGrpcCircuitBreaker catalogCircuitBreaker,
         FeedbackClient feedbackClient,
         IDistributedCache distributedCache,
         ILogger<AppointmentAggregationService> logger)
     {
         _appointmentsClient = appointmentsClient;
         _catalogClient = catalogClient;
+        _catalogCircuitBreaker = catalogCircuitBreaker;
         _feedbackClient = feedbackClient;
         _distributedCache = distributedCache;
         _logger = logger;
@@ -78,6 +86,7 @@ public sealed class AppointmentAggregationService
             appointmentId);
 
         // Step 2: Retrieve the required appointment through gRPC.
+        // The gRPC ServiceConfig applies the Appointments retry policy.
         var appointment = await _appointmentsClient.GetAppointmentByIdAsync(
             new GetAppointmentByIdRequest
             {
@@ -181,16 +190,28 @@ public sealed class AppointmentAggregationService
                 var request = new GetProductsByIdsRequest();
                 request.Ids.AddRange(batch);
 
-                var response = await _catalogClient.GetProductsByIdsAsync(
-                    request,
-                    deadline: DateTime.UtcNow.Add(GrpcTimeout),
-                    cancellationToken: cancellationToken);
+                // Catalog calls are protected by a dedicated Circuit Breaker.
+                // gRPC ServiceConfig performs retries inside this operation.
+                var response = await _catalogCircuitBreaker.ExecuteAsync(
+                    async token =>
+                    {
+                        using var call =
+                            _catalogClient.GetProductsByIdsAsync(
+                                request,
+                                deadline: DateTime.UtcNow.Add(GrpcTimeout),
+                                cancellationToken: token);
+
+                        return await call.ResponseAsync
+                            .ConfigureAwait(false);
+                    },
+                    cancellationToken);
 
                 return response.Products.ToArray();
             })
             .ToArray();
 
         // Each batch is an independent gRPC call.
+        // All calls share the same Catalog Circuit Breaker.
         var batchResults = await Task.WhenAll(batchTasks);
 
         var products = batchResults
@@ -347,6 +368,9 @@ public sealed class AppointmentAggregationService
 
                 RpcException rpcException
                     => $"gRPC {rpcException.StatusCode}",
+
+                BrokenCircuitException
+                    => "Circuit Breaker is open",
 
                 HttpRequestException httpException
                     when httpException.StatusCode.HasValue

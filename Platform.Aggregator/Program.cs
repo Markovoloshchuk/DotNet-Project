@@ -1,9 +1,13 @@
+
 using Appointments.Api.Grpc.Contracts;
 using Catalog.Api.Grpc.Contracts;
+using Microsoft.Extensions.Http.Resilience;
 using Platform.Aggregator.Clients;
+using Platform.Aggregator.Resilience;
 using Platform.Aggregator.Services;
 using Platform.ServiceDefaults;
 using Platform.ServiceDefaults.Observability;
+using Polly;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,29 +39,85 @@ var feedbackAddress = GetServiceAddress(
     builder.Configuration,
     "Services:Feedback");
 
-// Appointments gRPC client with tracing interceptor.
+// Catalog gRPC Circuit Breaker.
+builder.Services.AddSingleton<CatalogGrpcCircuitBreaker>();
+
+// Appointments gRPC client.
+// RetryPolicy: 3 attempts total.
 builder.Services
     .AddGrpcClient<AppointmentsGrpc.AppointmentsGrpcClient>(
         options =>
         {
             options.Address = appointmentsAddress;
         })
-    .AddInterceptor<GrpcClientTracingInterceptor>();
+    .AddInterceptor<GrpcClientTracingInterceptor>()
+    .ConfigureChannel(channelOptions =>
+    {
+        channelOptions.ServiceConfig =
+            GrpcResiliencePolicies.CreateAppointmentsServiceConfig();
+    });
 
-// Catalog gRPC client with tracing interceptor.
+// Catalog gRPC client.
+// RetryPolicy: 5 attempts total.
 builder.Services
     .AddGrpcClient<CatalogGrpc.CatalogGrpcClient>(
         options =>
         {
             options.Address = catalogAddress;
         })
-    .AddInterceptor<GrpcClientTracingInterceptor>();
+    .AddInterceptor<GrpcClientTracingInterceptor>()
+    .ConfigureChannel(channelOptions =>
+    {
+        channelOptions.ServiceConfig =
+            GrpcResiliencePolicies.CreateCatalogServiceConfig();
+    });
 
-// Feedback remains an HTTP client.
-builder.Services.AddHttpClient<FeedbackClient>(client =>
-{
-    client.BaseAddress = feedbackAddress;
-});
+// Feedback HTTP client.
+// Remove the globally configured resilience handler before
+// registering the service-specific resilience policy.
+#pragma warning disable EXTEXP0001
+builder.Services
+    .AddHttpClient<FeedbackClient>(client =>
+    {
+        client.BaseAddress = feedbackAddress;
+    })
+    .RemoveAllResilienceHandlers()
+    .AddStandardResilienceHandler(options =>
+    {
+        // One retry for the non-critical service.
+        options.Retry.MaxRetryAttempts = 1;
+
+        options.Retry.Delay =
+            TimeSpan.FromMilliseconds(200);
+
+        options.Retry.BackoffType =
+            DelayBackoffType.Exponential;
+
+        options.Retry.UseJitter = true;
+
+        // Retry only safe/idempotent HTTP methods.
+        options.Retry.DisableForUnsafeHttpMethods();
+
+        // Total request timeout, including retries.
+        options.TotalRequestTimeout.Timeout =
+            TimeSpan.FromSeconds(4);
+
+        // Timeout for one individual attempt.
+        options.AttemptTimeout.Timeout =
+            TimeSpan.FromMilliseconds(1500);
+
+        // Circuit Breaker for optional Feedback.
+        options.CircuitBreaker.FailureRatio = 0.5;
+
+        options.CircuitBreaker.MinimumThroughput = 3;
+
+        options.CircuitBreaker.SamplingDuration =
+            TimeSpan.FromSeconds(10);
+
+        options.CircuitBreaker.BreakDuration =
+            TimeSpan.FromSeconds(5);
+    });
+#pragma warning restore EXTEXP0001
 
 // Aggregation service.
 builder.Services.AddScoped<AppointmentAggregationService>();
