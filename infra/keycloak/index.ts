@@ -1,10 +1,6 @@
 import * as pulumi from "@pulumi/pulumi";
 import * as keycloak from "@pulumi/keycloak";
 
-// -----------------------------------------------------------------------------
-// Configuration
-// -----------------------------------------------------------------------------
-
 const config = new pulumi.Config();
 const keycloakConfig = new pulumi.Config("keycloak");
 
@@ -22,17 +18,12 @@ const realm = new keycloak.Realm("dev-realm-drivers", {
     realm: "DevRealmDrivers",
     enabled: true,
     displayName: "DevRealmDrivers",
-
-    // Development-only configuration.
     sslRequired: "none",
-
     loginWithEmailAllowed: true,
     registrationAllowed: false,
     resetPasswordAllowed: true,
     rememberMe: true,
-
     passwordPolicy: "length(12)",
-
     accessCodeLifespan: "5m",
     accessTokenLifespan: "15m",
     ssoSessionIdleTimeout: "30m",
@@ -40,7 +31,7 @@ const realm = new keycloak.Realm("dev-realm-drivers", {
 });
 
 // -----------------------------------------------------------------------------
-// Realm roles
+// Roles
 // -----------------------------------------------------------------------------
 
 type RoleName = "admin" | "manager" | "user" | "guest";
@@ -83,7 +74,6 @@ const alice = new keycloak.User("alice", {
     emailVerified: true,
     firstName: "Alice",
     lastName: "Administrator",
-
     initialPassword: {
         value: alicePassword,
         temporary: false
@@ -98,23 +88,18 @@ const bob = new keycloak.User("bob", {
     emailVerified: true,
     firstName: "Bob",
     lastName: "Manager",
-
     initialPassword: {
         value: bobPassword,
         temporary: false
     }
 });
 
-// Alice receives Admin.
 new keycloak.UserRoles("alice-roles", {
     realmId: realm.id,
     userId: alice.id,
-    roleIds: [
-        roles.admin.id
-    ]
+    roleIds: [roles.admin.id]
 });
 
-// Bob receives Manager + User.
 new keycloak.UserRoles("bob-roles", {
     realmId: realm.id,
     userId: bob.id,
@@ -125,7 +110,7 @@ new keycloak.UserRoles("bob-roles", {
 });
 
 // -----------------------------------------------------------------------------
-// OAuth 2.0 / OpenID Connect client scopes
+// Client scopes
 // -----------------------------------------------------------------------------
 
 const appointmentsManagementScope =
@@ -156,25 +141,19 @@ const postmanClient = new keycloak.openid.Client(
         realmId: realm.id,
         clientId: "appointments.postman",
         name: "Appointments Postman",
-
         enabled: true,
         accessType: "PUBLIC",
-
         standardFlowEnabled: true,
         implicitFlowEnabled: false,
         directAccessGrantsEnabled: false,
         serviceAccountsEnabled: false,
-
         pkceCodeChallengeMethod: "S256",
-
         validRedirectUris: [
             "https://oauth.pstmn.io/v1/callback"
         ],
-
         webOrigins: [
             "https://oauth.pstmn.io"
         ],
-
         consentRequired: true,
         fullScopeAllowed: true
     }
@@ -186,27 +165,21 @@ const swaggerClient = new keycloak.openid.Client(
         realmId: realm.id,
         clientId: "appointments.swagger",
         name: "Appointments Swagger",
-
         enabled: true,
         accessType: "PUBLIC",
-
         standardFlowEnabled: true,
         implicitFlowEnabled: false,
         directAccessGrantsEnabled: false,
         serviceAccountsEnabled: false,
-
         pkceCodeChallengeMethod: "S256",
-
         validRedirectUris: [
             "https://localhost:7141/swagger/oauth2-redirect.html",
             "http://localhost:5130/swagger/oauth2-redirect.html"
         ],
-
         webOrigins: [
             "https://localhost:7141",
             "http://localhost:5130"
         ],
-
         consentRequired: true,
         fullScopeAllowed: true
     }
@@ -218,32 +191,24 @@ const bffClient = new keycloak.openid.Client(
         realmId: realm.id,
         clientId: "appointments.bff",
         name: "Appointments Backend For Frontend",
-
         enabled: true,
         accessType: "CONFIDENTIAL",
-
         clientSecretWo: bffClientSecret,
         clientSecretWoVersion: "1",
-
         standardFlowEnabled: true,
         implicitFlowEnabled: false,
         directAccessGrantsEnabled: false,
         serviceAccountsEnabled: false,
-
         pkceCodeChallengeMethod: "S256",
-
         validRedirectUris: [
             "https://localhost:7200/signin-oidc"
         ],
-
         validPostLogoutRedirectUris: [
             "https://localhost:7200/signout-callback-oidc"
         ],
-
         webOrigins: [
             "https://localhost:7200"
         ],
-
         consentRequired: true,
         fullScopeAllowed: true
     }
@@ -298,6 +263,66 @@ new keycloak.ClientScopeAssignments(
         optionalScopes: optionalClientScopes
     }
 );
+
+// -----------------------------------------------------------------------------
+// Access token protocol mappers
+// -----------------------------------------------------------------------------
+
+const interactiveClients = [
+    {
+        key: "postman",
+        client: postmanClient
+    },
+    {
+        key: "swagger",
+        client: swaggerClient
+    },
+    {
+        key: "bff",
+        client: bffClient
+    }
+];
+
+const apiAudiences = [
+    "appointments-api",
+    "catalog-api",
+    "payments-api"
+];
+
+for (const entry of interactiveClients) {
+    // Flatten realm roles to the "role" JWT claim.
+    new keycloak.openid.UserRealmRoleProtocolMapper(
+        `${entry.key}-realm-role-mapper`,
+        {
+            realmId: realm.id,
+            clientId: entry.client.id,
+            name: `${entry.key}-realm-roles`,
+            claimName: "role",
+            claimValueType: "String",
+            multivalued: true,
+            addToAccessToken: true,
+            addToIdToken: false,
+            addToTokenIntrospection: true,
+            addToUserinfo: false
+        }
+    );
+
+    // Add API audiences to access tokens.
+    for (const audience of apiAudiences) {
+        new keycloak.openid.AudienceProtocolMapper(
+            `${entry.key}-${audience}-audience-mapper`,
+            {
+                realmId: realm.id,
+                clientId: entry.client.id,
+                name: `${entry.key}-${audience}-audience`,
+                includedCustomAudience: audience,
+                addToAccessToken: true,
+                addToIdToken: false,
+                addToTokenIntrospection: true
+            }
+        );
+    }
+}
 
 // -----------------------------------------------------------------------------
 // Authorization model
@@ -426,16 +451,12 @@ function configureResourceServer(
             realmId: realm.id,
             clientId: definition.clientId,
             name: definition.displayName,
-
             enabled: true,
             accessType: "CONFIDENTIAL",
-
             standardFlowEnabled: false,
             implicitFlowEnabled: false,
             directAccessGrantsEnabled: false,
-
             serviceAccountsEnabled: true,
-
             authorization: {
                 policyEnforcementMode: "ENFORCING",
                 decisionStrategy: "AFFIRMATIVE"
@@ -443,7 +464,6 @@ function configureResourceServer(
         }
     );
 
-    // Create action scopes and keep them indexed by their stable names.
     const scopesByName = new Map<
         string,
         keycloak.openid.ClientAuthorizationScope
@@ -470,14 +490,11 @@ function configureResourceServer(
             {
                 realmId: realm.id,
                 resourceServerId: resourceServer.resourceServerId,
-
                 name: definition.resourceName,
                 displayName: definition.displayName,
-
                 uris: [
                     definition.resourceUri
                 ],
-
                 scopes: definition.actions.map(
                     action => action.name
                 )
@@ -493,24 +510,19 @@ function configureResourceServer(
             );
         }
 
-        // One independent role policy per allowed role.
         const rolePolicies = action.allowedRoles.map(roleName =>
             new keycloak.openid.ClientRolePolicy(
                 `${definition.key}-${action.name}-${roleName}-policy`,
                 {
                     realmId: realm.id,
                     resourceServerId: resourceServer.resourceServerId,
-
                     name:
                         `${definition.key}-${action.name}-${roleName}`,
-
                     description:
                         `Allows ${roleName} to ${action.name} ${definition.key}`,
-
                     type: "role",
                     logic: "POSITIVE",
                     decisionStrategy: "UNANIMOUS",
-
                     roles: [
                         {
                             id: roles[roleName].id,
@@ -521,37 +533,29 @@ function configureResourceServer(
             )
         );
 
-        // Grant the scope when at least one allowed role policy succeeds.
         new keycloak.openid.ClientAuthorizationPermission(
             `${definition.key}-${action.name}-permission`,
             {
                 realmId: realm.id,
                 resourceServerId: resourceServer.resourceServerId,
-
                 name:
                     `${definition.key}-${action.name}-permission`,
-
                 description:
                     `${action.displayName} permission`,
-
                 type: "scope",
                 decisionStrategy: "AFFIRMATIVE",
-
                 resources: [
                     protectedResource.id
                 ],
-
                 scopes: [
                     authorizationScope.name
                 ],
-
                 policies: rolePolicies.map(policy => policy.id)
             }
         );
     }
 }
 
-// Provision all three API Resource Servers.
 apiDefinitions.forEach(configureResourceServer);
 
 // -----------------------------------------------------------------------------
