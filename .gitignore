@@ -1,4 +1,3 @@
-
 # .NET build outputs
 [Bb]in/
 [Oo]bj/
@@ -28,3 +27,8 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+
+# Duende IdentityServer development keys
+Platform.IdentityServer/keys/
+Platform.IdentityServer/DataProtectionKeys/
+Platform.IdentityServer/tempkey.jwk

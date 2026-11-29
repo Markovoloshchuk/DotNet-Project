@@ -32,6 +32,7 @@
     <Project Path="Services/Payments/Payments.Api/Payments.Api.csproj" />
   </Folder>
 
+  <Project Path="Platform.IdentityServer/Platform.IdentityServer.csproj" />
   <Project Path="Platform.Aggregator/Platform.Aggregator.csproj" />
   <Project Path="Platform.ApiGateway/Platform.ApiGateway.csproj" />
   <Project Path="Platform.AppHost/Platform.AppHost.csproj" />

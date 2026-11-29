@@ -1,0 +1,60 @@
+@model ConsentViewModel
+
+@{
+    ViewData["Title"] = "Application permissions";
+}
+
+<h1>Application permissions</h1>
+
+<p>
+    The application
+    <strong>@Model.ClientName</strong>
+    requests access to the following resources:
+</p>
+
+<form asp-controller="Consent"
+      asp-action="Index"
+      method="post">
+
+    @Html.AntiForgeryToken()
+
+    <input asp-for="ReturnUrl" type="hidden" />
+
+    @foreach (var scope in Model.RequestedScopes)
+    {
+        <div class="scope-item">
+            <label>
+                <input type="checkbox"
+                       name="Scopes"
+                       value="@scope"
+                       checked />
+
+                @scope
+            </label>
+        </div>
+    }
+
+    <div class="field" style="margin-top: 20px;">
+        <label>
+            <input type="checkbox"
+                   name="RememberConsent"
+                   value="true" />
+
+            Remember my decision
+        </label>
+    </div>
+
+    <button class="button"
+            type="submit"
+            name="AllowAccess"
+            value="true">
+        Allow access
+    </button>
+
+    <button class="button secondary"
+            type="submit"
+            name="AllowAccess"
+            value="false">
+        Deny
+    </button>
+</form>

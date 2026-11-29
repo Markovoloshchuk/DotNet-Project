@@ -1,0 +1,49 @@
+@model LoggedOutViewModel
+
+@{
+    ViewData["Title"] = "Signed out";
+}
+
+<h1>You have signed out</h1>
+
+@if (!string.IsNullOrWhiteSpace(Model.ClientName))
+{
+    <p>
+        You have successfully signed out from
+        <strong>@Model.ClientName</strong>.
+    </p>
+}
+else
+{
+    <p>Your IdentityServer session has ended.</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.SignOutIframeUrl))
+{
+    <iframe src="@Model.SignOutIframeUrl"
+            title="Single sign-out"
+            style="display:none"
+            width="0"
+            height="0">
+    </iframe>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.PostLogoutRedirectUri))
+{
+    <p>
+        <a class="button"
+           href="@Model.PostLogoutRedirectUri">
+            Return to application
+        </a>
+    </p>
+}
+else
+{
+    <p>
+        <a class="button"
+           asp-controller="Account"
+           asp-action="Login">
+            Sign in again
+        </a>
+    </p>
+}

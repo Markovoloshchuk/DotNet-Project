@@ -1,0 +1,66 @@
+@model RegisterViewModel
+
+@{
+    ViewData["Title"] = "Register";
+}
+
+<h1>Create an account</h1>
+
+<p class="muted">
+    Create an account for Arnika IdentityServer.
+</p>
+
+<div asp-validation-summary="ModelOnly"
+     class="validation-summary-errors">
+</div>
+
+<form asp-controller="Account"
+      asp-action="Register"
+      method="post">
+
+    @Html.AntiForgeryToken()
+
+    <input asp-for="ReturnUrl" type="hidden" />
+
+    <div class="field">
+        <label asp-for="UserName"></label>
+        <input asp-for="UserName"
+               autocomplete="username" />
+        <span asp-validation-for="UserName"></span>
+    </div>
+
+    <div class="field">
+        <label asp-for="Email"></label>
+        <input asp-for="Email"
+               type="email"
+               autocomplete="email" />
+        <span asp-validation-for="Email"></span>
+    </div>
+
+    <div class="field">
+        <label asp-for="Password"></label>
+        <input asp-for="Password"
+               autocomplete="new-password" />
+        <span asp-validation-for="Password"></span>
+    </div>
+
+    <div class="field">
+        <label asp-for="ConfirmPassword"></label>
+        <input asp-for="ConfirmPassword"
+               autocomplete="new-password" />
+        <span asp-validation-for="ConfirmPassword"></span>
+    </div>
+
+    <button class="button" type="submit">
+        Create account
+    </button>
+</form>
+
+<p style="margin-top: 24px;">
+    Already registered?
+    <a asp-controller="Account"
+       asp-action="Login"
+       asp-route-returnUrl="@Model.ReturnUrl">
+        Sign in
+    </a>
+</p>

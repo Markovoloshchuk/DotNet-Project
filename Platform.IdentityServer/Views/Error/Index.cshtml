@@ -1,0 +1,29 @@
+@model ErrorViewModel
+
+@{
+    ViewData["Title"] = "Authorization error";
+}
+
+<h1>Authorization error</h1>
+
+@if (!string.IsNullOrWhiteSpace(Model.Error))
+{
+    <p>
+        <strong>Error:</strong> @Model.Error
+    </p>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.ErrorDescription))
+{
+    <p>@Model.ErrorDescription</p>
+}
+else
+{
+    <p>An error occurred while processing the authorization request.</p>
+}
+
+<a class="button"
+   asp-controller="Home"
+   asp-action="Index">
+    Return to IdentityServer
+</a>

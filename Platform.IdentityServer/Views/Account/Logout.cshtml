@@ -1,0 +1,38 @@
+@model LogoutViewModel
+
+@{
+    ViewData["Title"] = "Sign out";
+}
+
+<h1>Sign out</h1>
+
+@if (!string.IsNullOrWhiteSpace(Model.ClientName))
+{
+    <p>
+        You are signing out from
+        <strong>@Model.ClientName</strong>.
+    </p>
+}
+else
+{
+    <p>Are you sure you want to sign out?</p>
+}
+
+<form asp-controller="Account"
+      asp-action="Logout"
+      method="post">
+
+    @Html.AntiForgeryToken()
+
+    <input asp-for="LogoutId" type="hidden" />
+
+    <button class="button" type="submit">
+        Sign out
+    </button>
+
+    <a class="button secondary"
+       asp-controller="Home"
+       asp-action="Index">
+        Cancel
+    </a>
+</form>

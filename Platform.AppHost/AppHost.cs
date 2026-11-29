@@ -33,14 +33,24 @@ var appointmentsDb = sql
 // Catalog database.
 var catalogDb = sql.AddDatabase("CatalogDb");
 
-// Identity database.
+// Auth database.
 var identityDb = sql.AddDatabase(
     "IdentityDb",
     "ClinicIdentityDb");
 
+// Duende IdentityServer database.
+var identityServerDb = sql.AddDatabase(
+    "IdentityServerDb",
+    "ClinicIdentityServerDB");
+
 // Shared JWT signing key.
 var jwtSecretKey = builder.AddParameter(
     "jwt-secret-key",
+    secret: true);
+
+// Aggregator Client Credentials secret.
+var aggregatorServiceSecret = builder.AddParameter(
+    "identityserver-aggregator-client-secret",
     secret: true);
 
 // MongoDB.
@@ -127,6 +137,25 @@ var paymentsApi = builder
     .WithEnvironment("Jwt__ProtectControllers", "true")
     .WithHttpHealthCheck("/health");
 
+// Duende IdentityServer.
+var identityServer = builder
+    .AddProject<Projects.Platform_IdentityServer>("identityserver")
+    .WithReference(identityServerDb)
+    .WithEnvironment(
+        "IdentityServer__IssuerUri",
+        "https://localhost:5001")
+    .WithEnvironment(
+        "IdentityServer__AggregatorServiceSecret",
+        aggregatorServiceSecret)
+    .WithHttpsEndpoint(
+        port: 5001,
+        name: "https")
+    .WithHttpHealthCheck(
+        "/health",
+        endpointName: "https")
+    .WithExternalHttpEndpoints()
+    .WaitFor(identityServerDb);
+
 // Aggregator.
 var aggregator = builder
     .AddProject<Projects.Platform_Aggregator>("aggregator")
@@ -152,6 +181,7 @@ builder
     .WithReference(feedbackApi)
     .WithReference(authApi)
     .WithReference(paymentsApi)
+    .WithReference(identityServer)
     .WithReference(aggregator)
     .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
     .WithEnvironment("Jwt__Audience", "Arnika.Services")
@@ -161,6 +191,7 @@ builder
     .WithHttpHealthCheck("/health", endpointName: "http")
     .WaitFor(authApi)
     .WaitFor(paymentsApi)
+    .WaitFor(identityServer)
     .WaitFor(aggregator)
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithExternalHttpEndpoints();
