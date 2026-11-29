@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Http.Resilience;
@@ -13,6 +14,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Platform.ServiceDefaults;
+using Platform.ServiceDefaults.Authentication;
 using Platform.ServiceDefaults.Observability;
 using Serilog;
 using Serilog.Events;
@@ -47,6 +49,17 @@ public static class Extensions
         builder.ConfigureOpenTelemetry();
         builder.AddDefaultHealthChecks();
 
+        // Enable shared JWT validation only for explicitly configured
+        // services. Auth.Api keeps its own Identity/JWT configuration.
+        if (builder.Configuration.GetValue<bool>(
+                "Jwt:UsePlatformAuthentication"))
+        {
+            builder.Services.AddPlatformJwtAuthentication(
+                builder.Configuration,
+                protectControllers: builder.Configuration.GetValue<bool>(
+                    "Jwt:ProtectControllers"));
+        }
+
         builder.Services.AddServiceDiscovery();
 
         // Metrics infrastructure.
@@ -58,11 +71,13 @@ public static class Extensions
 
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
+        builder.Services.AddTransient<BearerTokenDelegatingHandler>();
 
         // Standard resilience handler for all HttpClient instances.
         builder.Services.ConfigureHttpClientDefaults(http =>
         {
             http.AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
+            http.AddHttpMessageHandler<BearerTokenDelegatingHandler>();
 
             http.AddStandardResilienceHandler(options =>
             {

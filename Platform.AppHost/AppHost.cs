@@ -1,4 +1,3 @@
-
 var builder = DistributedApplication.CreateBuilder(args);
 
 // SQL initialization scripts for Appointments.
@@ -39,7 +38,7 @@ var identityDb = sql.AddDatabase(
     "IdentityDb",
     "ClinicIdentityDb");
 
-// ★ JWT signing key.
+// Shared JWT signing key.
 var jwtSecretKey = builder.AddParameter(
     "jwt-secret-key",
     secret: true);
@@ -72,6 +71,11 @@ var appointmentsApi = builder
     .AddProject<Projects.Appointments_Api>("appointments-api")
     .WithReference(appointmentsDb)
     .WithReference(rabbitMq)
+    .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
+    .WithEnvironment("Jwt__Audience", "Arnika.Services")
+    .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
+    .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
+    .WithEnvironment("Jwt__ProtectControllers", "true")
     .WithHttpHealthCheck("/health")
     .WaitFor(appointmentsDb)
     .WaitFor(rabbitMq);
@@ -82,6 +86,11 @@ var catalogApi = builder
     .WithReference(catalogDb)
     .WithReference(redis)
     .WithReference(rabbitMq)
+    .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
+    .WithEnvironment("Jwt__Audience", "Arnika.Services")
+    .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
+    .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
+    .WithEnvironment("Jwt__ProtectControllers", "true")
     .WithHttpHealthCheck("/health")
     .WaitFor(catalogDb)
     .WaitFor(rabbitMq);
@@ -91,6 +100,11 @@ var feedbackApi = builder
     .AddProject<Projects.Feedback_WebApi>("feedback-api")
     .WithReference(feedbackDb)
     .WithReference(rabbitMq)
+    .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
+    .WithEnvironment("Jwt__Audience", "Arnika.Services")
+    .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
+    .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
+    .WithEnvironment("Jwt__ProtectControllers", "true")
     .WithHttpHealthCheck("/health")
     .WaitFor(feedbackDb)
     .WaitFor(rabbitMq);
@@ -110,6 +124,11 @@ var aggregator = builder
     .WithReference(catalogApi)
     .WithReference(feedbackApi)
     .WithReference(redis)
+    .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
+    .WithEnvironment("Jwt__Audience", "Arnika.Services")
+    .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
+    .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
+    .WithEnvironment("Jwt__ProtectControllers", "true")
     .WithHttpHealthCheck("/health")
     .WaitFor(appointmentsApi)
     .WaitFor(catalogApi)
@@ -121,8 +140,15 @@ builder
     .WithReference(appointmentsApi)
     .WithReference(catalogApi)
     .WithReference(feedbackApi)
+    .WithReference(authApi)
     .WithReference(aggregator)
+    .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
+    .WithEnvironment("Jwt__Audience", "Arnika.Services")
+    .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
+    .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
+    .WithEnvironment("Jwt__ProtectControllers", "false")
     .WithHttpHealthCheck("/health", endpointName: "http")
+    .WaitFor(authApi)
     .WaitFor(aggregator)
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithExternalHttpEndpoints();
