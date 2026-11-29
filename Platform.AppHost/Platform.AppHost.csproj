@@ -41,6 +41,8 @@
     <PackageReference Include="Aspire.Hosting.MongoDB" Version="13.6.5" />
     <PackageReference Include="Aspire.Hosting.Redis" Version="13.6.5" />
     <PackageReference Include="Aspire.Hosting.RabbitMQ" Version="13.6.5" />
+
+    <PackageReference Include="Aspire.Hosting.Keycloak" Version="13.6.5-preview.1.26559.7" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,6 @@
+name: arnika-keycloak
+description: Keycloak realm, clients, users, roles and authorization policies for Arnika Platform
+runtime:
+  name: nodejs
+  options:
+    typescript: true

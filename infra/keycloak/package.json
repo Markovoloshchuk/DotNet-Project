@@ -1,0 +1,20 @@
+{
+  "name": "arnika-keycloak",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Infrastructure as Code for Arnika Platform Keycloak",
+  "main": "index.ts",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "preview": "pulumi preview",
+    "up": "pulumi up",
+    "destroy": "pulumi destroy"
+  },
+  "dependencies": {
+    "@pulumi/keycloak": "6.15.0",
+    "@pulumi/pulumi": "3.278.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

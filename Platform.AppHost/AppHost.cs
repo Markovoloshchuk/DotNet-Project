@@ -43,15 +43,31 @@ var identityServerDb = sql.AddDatabase(
     "IdentityServerDb",
     "ClinicIdentityServerDB");
 
-// Shared JWT signing key.
+// Shared JWT signing key for Auth.Api and existing APIs.
 var jwtSecretKey = builder.AddParameter(
     "jwt-secret-key",
     secret: true);
 
-// Aggregator Client Credentials secret.
+// Aggregator Client Credentials secret for Duende.
 var aggregatorServiceSecret = builder.AddParameter(
     "identityserver-aggregator-client-secret",
     secret: true);
+
+// Keycloak administrator credentials.
+var keycloakAdminUsername = builder.AddParameter(
+    "keycloak-admin-username",
+    "admin");
+
+var keycloakAdminPassword = builder.AddParameter(
+    "keycloak-admin-password",
+    secret: true);
+
+// Keycloak.
+var keycloak = builder.AddKeycloak(
+    "keycloak",
+    8080,
+    keycloakAdminUsername,
+    keycloakAdminPassword);
 
 // MongoDB.
 #pragma warning disable ASPIREMONGODB001
@@ -81,6 +97,7 @@ var appointmentsApi = builder
     .AddProject<Projects.Appointments_Api>("appointments-api")
     .WithReference(appointmentsDb)
     .WithReference(rabbitMq)
+    .WithReference(keycloak)
     .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
     .WithEnvironment("Jwt__Audience", "Arnika.Services")
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
@@ -88,7 +105,8 @@ var appointmentsApi = builder
     .WithEnvironment("Jwt__ProtectControllers", "true")
     .WithHttpHealthCheck("/health")
     .WaitFor(appointmentsDb)
-    .WaitFor(rabbitMq);
+    .WaitFor(rabbitMq)
+    .WaitFor(keycloak);
 
 // Catalog API.
 var catalogApi = builder
@@ -96,6 +114,7 @@ var catalogApi = builder
     .WithReference(catalogDb)
     .WithReference(redis)
     .WithReference(rabbitMq)
+    .WithReference(keycloak)
     .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
     .WithEnvironment("Jwt__Audience", "Arnika.Services")
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
@@ -103,13 +122,15 @@ var catalogApi = builder
     .WithEnvironment("Jwt__ProtectControllers", "true")
     .WithHttpHealthCheck("/health")
     .WaitFor(catalogDb)
-    .WaitFor(rabbitMq);
+    .WaitFor(rabbitMq)
+    .WaitFor(keycloak);
 
 // Feedback API.
 var feedbackApi = builder
     .AddProject<Projects.Feedback_WebApi>("feedback-api")
     .WithReference(feedbackDb)
     .WithReference(rabbitMq)
+    .WithReference(keycloak)
     .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
     .WithEnvironment("Jwt__Audience", "Arnika.Services")
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
@@ -117,25 +138,30 @@ var feedbackApi = builder
     .WithEnvironment("Jwt__ProtectControllers", "true")
     .WithHttpHealthCheck("/health")
     .WaitFor(feedbackDb)
-    .WaitFor(rabbitMq);
+    .WaitFor(rabbitMq)
+    .WaitFor(keycloak);
 
 // Auth Service.
 var authApi = builder
     .AddProject<Projects.Auth_Api>("auth-api")
     .WithReference(identityDb)
+    .WithReference(keycloak)
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithHttpHealthCheck("/health")
-    .WaitFor(identityDb);
+    .WaitFor(identityDb)
+    .WaitFor(keycloak);
 
 // Payments API.
 var paymentsApi = builder
     .AddProject<Projects.Payments_Api>("payments-api")
+    .WithReference(keycloak)
     .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
     .WithEnvironment("Jwt__Audience", "Arnika.Services")
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
     .WithEnvironment("Jwt__ProtectControllers", "true")
-    .WithHttpHealthCheck("/health");
+    .WithHttpHealthCheck("/health")
+    .WaitFor(keycloak);
 
 // Duende IdentityServer.
 var identityServer = builder
@@ -163,6 +189,7 @@ var aggregator = builder
     .WithReference(catalogApi)
     .WithReference(feedbackApi)
     .WithReference(redis)
+    .WithReference(keycloak)
     .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
     .WithEnvironment("Jwt__Audience", "Arnika.Services")
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
@@ -171,7 +198,8 @@ var aggregator = builder
     .WithHttpHealthCheck("/health")
     .WaitFor(appointmentsApi)
     .WaitFor(catalogApi)
-    .WaitFor(feedbackApi);
+    .WaitFor(feedbackApi)
+    .WaitFor(keycloak);
 
 // API Gateway.
 builder
@@ -183,6 +211,7 @@ builder
     .WithReference(paymentsApi)
     .WithReference(identityServer)
     .WithReference(aggregator)
+    .WithReference(keycloak)
     .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
     .WithEnvironment("Jwt__Audience", "Arnika.Services")
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
@@ -193,6 +222,7 @@ builder
     .WaitFor(paymentsApi)
     .WaitFor(identityServer)
     .WaitFor(aggregator)
+    .WaitFor(keycloak)
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithExternalHttpEndpoints();
 

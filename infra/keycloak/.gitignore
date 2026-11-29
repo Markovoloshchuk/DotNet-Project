@@ -1,0 +1,10 @@
+node_modules/
+bin/
+dist/
+.pulumi/
+.env
+.env.*
+*.tsbuildinfo
+
+# Pulumi stack files can contain encrypted configuration.
+Pulumi.*.yaml
