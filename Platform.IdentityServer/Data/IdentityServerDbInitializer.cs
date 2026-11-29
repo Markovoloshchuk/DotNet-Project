@@ -24,24 +24,19 @@ public static class IdentityServerDbInitializer
         var persistedGrantDb = scope.ServiceProvider
             .GetRequiredService<PersistedGrantDbContext>();
 
-        // Apply ApplicationDbContext migrations.
         await applicationDb.Database.MigrateAsync(
             cancellationToken);
 
-        // Apply ConfigurationDbContext migrations.
         await configurationDb.Database.MigrateAsync(
             cancellationToken);
 
-        // Apply PersistedGrantDbContext migrations.
         await persistedGrantDb.Database.MigrateAsync(
             cancellationToken);
 
-        // Initialize ASP.NET Identity roles.
         await InitializeRolesAsync(
             scope.ServiceProvider,
             cancellationToken);
 
-        // Initialize clients, scopes and resources.
         await InitializeConfigurationAsync(
             configurationDb,
             configuration,
@@ -58,7 +53,9 @@ public static class IdentityServerDbInitializer
         string[] roles =
         [
             "User",
-            "Admin"
+            "Admin",
+            "Manager",
+            "Guest"
         ];
 
         foreach (var roleName in roles)
@@ -97,35 +94,67 @@ public static class IdentityServerDbInitializer
                 "IdentityServer aggregator client secret is not configured.");
         }
 
-        if (!await context.IdentityResources.AnyAsync(
-                cancellationToken))
+        // Add missing Identity Resources individually.
+        foreach (var resource in Config.IdentityResources)
         {
-            context.IdentityResources.AddRange(
-                Config.IdentityResources.Select(
-                    resource => resource.ToEntity()));
+            var exists = await context.IdentityResources
+                .AnyAsync(
+                    item => item.Name == resource.Name,
+                    cancellationToken);
+
+            if (!exists)
+            {
+                context.IdentityResources.Add(
+                    resource.ToEntity());
+            }
         }
 
-        if (!await context.ApiScopes.AnyAsync(
-                cancellationToken))
+        // Add missing API Scopes individually.
+        foreach (var scope in Config.ApiScopes)
         {
-            context.ApiScopes.AddRange(
-                Config.ApiScopes.Select(
-                    scope => scope.ToEntity()));
+            var exists = await context.ApiScopes
+                .AnyAsync(
+                    item => item.Name == scope.Name,
+                    cancellationToken);
+
+            if (!exists)
+            {
+                context.ApiScopes.Add(
+                    scope.ToEntity());
+            }
         }
 
-        if (!await context.ApiResources.AnyAsync(
-                cancellationToken))
+        // Add missing API Resources individually.
+        foreach (var resource in Config.ApiResources)
         {
-            context.ApiResources.AddRange(
-                Config.ApiResources.Select(
-                    resource => resource.ToEntity()));
+            var exists = await context.ApiResources
+                .AnyAsync(
+                    item => item.Name == resource.Name,
+                    cancellationToken);
+
+            if (!exists)
+            {
+                context.ApiResources.Add(
+                    resource.ToEntity());
+            }
         }
 
-        if (!await context.Clients.AnyAsync(cancellationToken))
+        // Add missing clients individually.
+        var configuredClients =
+            Config.GetClients(aggregatorServiceSecret);
+
+        foreach (var client in configuredClients)
         {
-            context.Clients.AddRange(
-                Config.GetClients(aggregatorServiceSecret)
-                    .Select(client => client.ToEntity()));
+            var exists = await context.Clients
+                .AnyAsync(
+                    item => item.ClientId == client.ClientId,
+                    cancellationToken);
+
+            if (!exists)
+            {
+                context.Clients.Add(
+                    client.ToEntity());
+            }
         }
 
         await context.SaveChangesAsync(cancellationToken);

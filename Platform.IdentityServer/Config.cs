@@ -17,10 +17,18 @@ public static class Config
     public static IReadOnlyCollection<ApiScope> ApiScopes =>
     [
         new ApiScope("appointments.read", "Read appointments"),
-        new ApiScope("appointments.write", "Create and update appointments"),
+        new ApiScope("appointments.create", "Create appointments"),
+        new ApiScope("appointments.update", "Update appointments"),
+        new ApiScope("appointments.delete", "Delete appointments"),
+        new ApiScope("appointments.approve", "Approve appointments"),
+        new ApiScope("appointments.write", "Write appointments"),
 
-        new ApiScope("catalog.read", "Read catalog products"),
-        new ApiScope("catalog.write", "Create and update catalog products"),
+        new ApiScope("catalog.read", "Read catalog"),
+        new ApiScope("catalog.create", "Create catalog products"),
+        new ApiScope("catalog.update", "Update catalog products"),
+        new ApiScope("catalog.delete", "Delete catalog products"),
+        new ApiScope("catalog.publish", "Publish catalog products"),
+        new ApiScope("catalog.write", "Write catalog"),
 
         new ApiScope("payments.read", "Read payments"),
         new ApiScope("payments.process", "Process payments"),
@@ -34,6 +42,10 @@ public static class Config
             Scopes =
             {
                 "appointments.read",
+                "appointments.create",
+                "appointments.update",
+                "appointments.delete",
+                "appointments.approve",
                 "appointments.write"
             },
             UserClaims = { "role" }
@@ -44,6 +56,10 @@ public static class Config
             Scopes =
             {
                 "catalog.read",
+                "catalog.create",
+                "catalog.update",
+                "catalog.delete",
+                "catalog.publish",
                 "catalog.write"
             },
             UserClaims = { "role" }
@@ -72,7 +88,6 @@ public static class Config
 
         return
         [
-            // Postman public client.
             new Client
             {
                 ClientId = "postman",
@@ -103,9 +118,17 @@ public static class Config
                     IdentityServerConstants.StandardScopes.Email,
 
                     "appointments.read",
+                    "appointments.create",
+                    "appointments.update",
+                    "appointments.delete",
+                    "appointments.approve",
                     "appointments.write",
 
                     "catalog.read",
+                    "catalog.create",
+                    "catalog.update",
+                    "catalog.delete",
+                    "catalog.publish",
                     "catalog.write",
 
                     "payments.read",
@@ -114,11 +137,9 @@ public static class Config
                 },
 
                 AllowAccessTokensViaBrowser = true,
-
                 AlwaysIncludeUserClaimsInIdToken = true
             },
 
-            // Swagger public client.
             new Client
             {
                 ClientId = "swagger",
@@ -154,9 +175,17 @@ public static class Config
                     IdentityServerConstants.StandardScopes.Email,
 
                     "appointments.read",
+                    "appointments.create",
+                    "appointments.update",
+                    "appointments.delete",
+                    "appointments.approve",
                     "appointments.write",
 
                     "catalog.read",
+                    "catalog.create",
+                    "catalog.update",
+                    "catalog.delete",
+                    "catalog.publish",
                     "catalog.write",
 
                     "payments.read",
@@ -165,11 +194,9 @@ public static class Config
                 },
 
                 AllowAccessTokensViaBrowser = true,
-
                 AlwaysIncludeUserClaimsInIdToken = true
             },
 
-            // Machine-to-machine Aggregator client.
             new Client
             {
                 ClientId = "aggregator_service",
@@ -185,8 +212,7 @@ public static class Config
                 AllowedScopes =
                 {
                     "appointments.read",
-                    "catalog.read",
-                    "payments.read"
+                    "catalog.read"
                 },
 
                 RequireConsent = false

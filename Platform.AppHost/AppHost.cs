@@ -43,7 +43,7 @@ var identityServerDb = sql.AddDatabase(
     "IdentityServerDb",
     "ClinicIdentityServerDB");
 
-// Shared JWT signing key for Auth.Api and existing APIs.
+// Shared JWT signing key for Auth.Api and legacy JWT clients.
 var jwtSecretKey = builder.AddParameter(
     "jwt-secret-key",
     secret: true);
@@ -92,6 +92,14 @@ var rabbitMq = builder
     .WithDataVolume()
     .WithManagementPlugin(port: 15672);
 
+// Shared authority configuration.
+// All URLs below are Development-only local addresses.
+const string duendeAuthority =
+    "https://localhost:5001";
+
+const string keycloakAuthority =
+    "http://localhost:8080/realms/DevRealmDrivers";
+
 // Appointments API.
 var appointmentsApi = builder
     .AddProject<Projects.Appointments_Api>("appointments-api")
@@ -103,6 +111,18 @@ var appointmentsApi = builder
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
     .WithEnvironment("Jwt__ProtectControllers", "true")
+    .WithEnvironment(
+        "Authentication__DuendeAuthority",
+        duendeAuthority)
+    .WithEnvironment(
+        "Authentication__DuendeAudiences",
+        "appointments_api")
+    .WithEnvironment(
+        "Authentication__KeycloakAuthority",
+        keycloakAuthority)
+    .WithEnvironment(
+        "Authentication__KeycloakAudiences",
+        "appointments-api")
     .WithHttpHealthCheck("/health")
     .WaitFor(appointmentsDb)
     .WaitFor(rabbitMq)
@@ -120,12 +140,26 @@ var catalogApi = builder
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
     .WithEnvironment("Jwt__ProtectControllers", "true")
+    .WithEnvironment(
+        "Authentication__DuendeAuthority",
+        duendeAuthority)
+    .WithEnvironment(
+        "Authentication__DuendeAudiences",
+        "catalog_api")
+    .WithEnvironment(
+        "Authentication__KeycloakAuthority",
+        keycloakAuthority)
+    .WithEnvironment(
+        "Authentication__KeycloakAudiences",
+        "catalog-api")
     .WithHttpHealthCheck("/health")
     .WaitFor(catalogDb)
     .WaitFor(rabbitMq)
     .WaitFor(keycloak);
 
 // Feedback API.
+// Feedback is not a separate Resource Server in the lab permission matrix.
+// It accepts valid platform tokens issued for the other platform APIs.
 var feedbackApi = builder
     .AddProject<Projects.Feedback_WebApi>("feedback-api")
     .WithReference(feedbackDb)
@@ -136,12 +170,25 @@ var feedbackApi = builder
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
     .WithEnvironment("Jwt__ProtectControllers", "true")
+    .WithEnvironment(
+        "Authentication__DuendeAuthority",
+        duendeAuthority)
+    .WithEnvironment(
+        "Authentication__DuendeAudiences",
+        "appointments_api,catalog_api,payments_api")
+    .WithEnvironment(
+        "Authentication__KeycloakAuthority",
+        keycloakAuthority)
+    .WithEnvironment(
+        "Authentication__KeycloakAudiences",
+        "appointments-api,catalog-api,payments-api")
     .WithHttpHealthCheck("/health")
     .WaitFor(feedbackDb)
     .WaitFor(rabbitMq)
     .WaitFor(keycloak);
 
 // Auth Service.
+// Auth.Api retains its own HMAC JWT and ASP.NET Identity configuration.
 var authApi = builder
     .AddProject<Projects.Auth_Api>("auth-api")
     .WithReference(identityDb)
@@ -160,6 +207,18 @@ var paymentsApi = builder
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
     .WithEnvironment("Jwt__ProtectControllers", "true")
+    .WithEnvironment(
+        "Authentication__DuendeAuthority",
+        duendeAuthority)
+    .WithEnvironment(
+        "Authentication__DuendeAudiences",
+        "payments_api")
+    .WithEnvironment(
+        "Authentication__KeycloakAuthority",
+        keycloakAuthority)
+    .WithEnvironment(
+        "Authentication__KeycloakAudiences",
+        "payments-api")
     .WithHttpHealthCheck("/health")
     .WaitFor(keycloak);
 
@@ -169,7 +228,7 @@ var identityServer = builder
     .WithReference(identityServerDb)
     .WithEnvironment(
         "IdentityServer__IssuerUri",
-        "https://localhost:5001")
+        duendeAuthority)
     .WithEnvironment(
         "IdentityServer__AggregatorServiceSecret",
         aggregatorServiceSecret)
@@ -183,6 +242,7 @@ var identityServer = builder
     .WaitFor(identityServerDb);
 
 // Aggregator.
+// It accepts API tokens for all platform Resource Servers.
 var aggregator = builder
     .AddProject<Projects.Platform_Aggregator>("aggregator")
     .WithReference(appointmentsApi)
@@ -195,6 +255,18 @@ var aggregator = builder
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
     .WithEnvironment("Jwt__ProtectControllers", "true")
+    .WithEnvironment(
+        "Authentication__DuendeAuthority",
+        duendeAuthority)
+    .WithEnvironment(
+        "Authentication__DuendeAudiences",
+        "appointments_api,catalog_api,payments_api")
+    .WithEnvironment(
+        "Authentication__KeycloakAuthority",
+        keycloakAuthority)
+    .WithEnvironment(
+        "Authentication__KeycloakAudiences",
+        "appointments-api,catalog-api,payments-api")
     .WithHttpHealthCheck("/health")
     .WaitFor(appointmentsApi)
     .WaitFor(catalogApi)
@@ -202,6 +274,8 @@ var aggregator = builder
     .WaitFor(keycloak);
 
 // API Gateway.
+// Gateway accepts platform tokens, while each downstream API
+// independently validates its own intended audience and permissions.
 builder
     .AddProject<Projects.Platform_ApiGateway>("gateway")
     .WithReference(appointmentsApi)
@@ -217,6 +291,18 @@ builder
     .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
     .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
     .WithEnvironment("Jwt__ProtectControllers", "false")
+    .WithEnvironment(
+        "Authentication__DuendeAuthority",
+        duendeAuthority)
+    .WithEnvironment(
+        "Authentication__DuendeAudiences",
+        "appointments_api,catalog_api,payments_api")
+    .WithEnvironment(
+        "Authentication__KeycloakAuthority",
+        keycloakAuthority)
+    .WithEnvironment(
+        "Authentication__KeycloakAudiences",
+        "appointments-api,catalog-api,payments-api")
     .WithHttpHealthCheck("/health", endpointName: "http")
     .WaitFor(authApi)
     .WaitFor(paymentsApi)

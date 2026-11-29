@@ -4,6 +4,7 @@ using Payments.Api.Models.Responses;
 using Payments.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Platform.ServiceDefaults.Authorization;
 
 namespace Payments.Api.Controllers;
 
@@ -21,6 +22,7 @@ public sealed class PaymentsController : ControllerBase
 
     // GET /api/payments
     [HttpGet]
+    [RequirePermission(PermissionPolicies.PaymentsRead)]
     [ProducesResponseType(
         typeof(IReadOnlyCollection<PaymentResponse>),
         StatusCodes.Status200OK)]
@@ -35,6 +37,7 @@ public sealed class PaymentsController : ControllerBase
 
     // GET /api/payments/{id}
     [HttpGet("{id:guid}")]
+    [RequirePermission(PermissionPolicies.PaymentsRead)]
     [ProducesResponseType(
         typeof(PaymentResponse),
         StatusCodes.Status200OK)]
@@ -56,6 +59,7 @@ public sealed class PaymentsController : ControllerBase
 
     // POST /api/payments/process
     [HttpPost("process")]
+    [RequirePermission(PermissionPolicies.PaymentsProcess)]
     [ProducesResponseType(
         typeof(PaymentResponse),
         StatusCodes.Status201Created)]
@@ -89,6 +93,7 @@ public sealed class PaymentsController : ControllerBase
 
     // POST /api/payments/{id}/refund
     [HttpPost("{id:guid}/refund")]
+    [RequirePermission(PermissionPolicies.PaymentsRefund)]
     [ProducesResponseType(
         typeof(PaymentResponse),
         StatusCodes.Status200OK)]

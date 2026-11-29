@@ -2,6 +2,8 @@ using Catalog.Bll.DTOs.Common;
 using Catalog.Bll.DTOs.MedicalServices;
 using Catalog.Bll.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Platform.ServiceDefaults.Authorization;
+
 
 namespace Catalog.Api.Controllers;
 
@@ -17,8 +19,9 @@ public sealed class MedicalServicesController : ControllerBase
         _service = service;
     }
 
-    // GET: api/MedicalServices?pageNumber=1&pageSize=10
+    // GET /api/catalog/medical-services
     [HttpGet]
+    [RequirePermission(PermissionPolicies.CatalogRead)]
     [ProducesResponseType(
         typeof(PagedResultDto<MedicalServiceDto>),
         StatusCodes.Status200OK)]
@@ -28,11 +31,13 @@ public sealed class MedicalServicesController : ControllerBase
         CancellationToken ct)
     {
         var result = await _service.SearchAsync(filter, ct);
+
         return Ok(result);
     }
 
-    // GET: api/MedicalServices/5
+    // GET /api/catalog/medical-services/{id}
     [HttpGet("{id:long}")]
+    [RequirePermission(PermissionPolicies.CatalogRead)]
     [ProducesResponseType(
         typeof(MedicalServiceDto),
         StatusCodes.Status200OK)]
@@ -42,11 +47,13 @@ public sealed class MedicalServicesController : ControllerBase
         CancellationToken ct)
     {
         var medicalService = await _service.GetByIdAsync(id, ct);
+
         return Ok(medicalService);
     }
 
-    // GET: api/MedicalServices/search?name=consultation
+    // GET /api/catalog/medical-services/search
     [HttpGet("search")]
+    [RequirePermission(PermissionPolicies.CatalogRead)]
     [ProducesResponseType(
         typeof(PagedResultDto<MedicalServiceDto>),
         StatusCodes.Status200OK)]
@@ -56,11 +63,13 @@ public sealed class MedicalServicesController : ControllerBase
         CancellationToken ct)
     {
         var result = await _service.SearchAsync(filter, ct);
+
         return Ok(result);
     }
 
-    // GET: api/MedicalServices/top-by-price?count=5
+    // GET /api/catalog/medical-services/top-by-price
     [HttpGet("top-by-price")]
+    [RequirePermission(PermissionPolicies.CatalogRead)]
     [ProducesResponseType(
         typeof(IReadOnlyList<MedicalServiceDto>),
         StatusCodes.Status200OK)]
@@ -79,11 +88,13 @@ public sealed class MedicalServicesController : ControllerBase
         }
 
         var services = await _service.GetTopByPriceAsync(count, ct);
+
         return Ok(services);
     }
 
-    // POST: api/MedicalServices
+    // POST /api/catalog/medical-services
     [HttpPost]
+    [RequirePermission(PermissionPolicies.CatalogCreate)]
     [ProducesResponseType(
         typeof(MedicalServiceDto),
         StatusCodes.Status201Created)]
@@ -101,8 +112,9 @@ public sealed class MedicalServicesController : ControllerBase
             created);
     }
 
-    // PUT: api/MedicalServices/5
+    // PUT /api/catalog/medical-services/{id}
     [HttpPut("{id:long}")]
+    [RequirePermission(PermissionPolicies.CatalogUpdate)]
     [ProducesResponseType(
         typeof(MedicalServiceDto),
         StatusCodes.Status200OK)]
@@ -114,11 +126,13 @@ public sealed class MedicalServicesController : ControllerBase
         CancellationToken ct)
     {
         var updated = await _service.UpdateAsync(id, dto, ct);
+
         return Ok(updated);
     }
 
-    // DELETE: api/MedicalServices/5
+    // DELETE /api/catalog/medical-services/{id}
     [HttpDelete("{id:long}")]
+    [RequirePermission(PermissionPolicies.CatalogDelete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(
@@ -126,6 +140,7 @@ public sealed class MedicalServicesController : ControllerBase
         CancellationToken ct)
     {
         await _service.DeleteAsync(id, ct);
+
         return NoContent();
     }
 }

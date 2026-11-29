@@ -1,6 +1,8 @@
 using Appointments.Bll.DTOs.Appointments;
 using Appointments.Bll.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Platform.ServiceDefaults.Authorization;
+
 
 namespace Appointments.Api.Controllers;
 
@@ -9,8 +11,12 @@ namespace Appointments.Api.Controllers;
 public sealed class AppointmentsController(
     IAppointmentService appointmentService) : ControllerBase
 {
+    // GET /api/appointments
     [HttpGet]
-    [ProducesResponseType(typeof(IReadOnlyList<AppointmentDto>), StatusCodes.Status200OK)]
+    [RequirePermission(PermissionPolicies.AppointmentsRead)]
+    [ProducesResponseType(
+        typeof(IReadOnlyList<AppointmentDto>),
+        StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<AppointmentDto>>> GetAll(
         CancellationToken ct)
     {
@@ -19,8 +25,12 @@ public sealed class AppointmentsController(
         return Ok(appointments);
     }
 
+    // GET /api/appointments/{id}
     [HttpGet("{id:long}")]
-    [ProducesResponseType(typeof(AppointmentDto), StatusCodes.Status200OK)]
+    [RequirePermission(PermissionPolicies.AppointmentsRead)]
+    [ProducesResponseType(
+        typeof(AppointmentDto),
+        StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AppointmentDto>> GetById(
         long id,
@@ -31,8 +41,12 @@ public sealed class AppointmentsController(
         return Ok(appointment);
     }
 
+    // POST /api/appointments
     [HttpPost]
-    [ProducesResponseType(typeof(AppointmentDto), StatusCodes.Status201Created)]
+    [RequirePermission(PermissionPolicies.AppointmentsCreate)]
+    [ProducesResponseType(
+        typeof(AppointmentDto),
+        StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AppointmentDto>> Create(
@@ -47,8 +61,12 @@ public sealed class AppointmentsController(
             created);
     }
 
+    // PUT /api/appointments/{id}
     [HttpPut("{id:long}")]
-    [ProducesResponseType(typeof(AppointmentDto), StatusCodes.Status200OK)]
+    [RequirePermission(PermissionPolicies.AppointmentsUpdate)]
+    [ProducesResponseType(
+        typeof(AppointmentDto),
+        StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AppointmentDto>> Update(
@@ -61,7 +79,9 @@ public sealed class AppointmentsController(
         return Ok(updated);
     }
 
+    // DELETE /api/appointments/{id}
     [HttpDelete("{id:long}")]
+    [RequirePermission(PermissionPolicies.AppointmentsDelete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(
