@@ -23,6 +23,10 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 
 app.UseExceptionHandler();
 
+// Validate incoming JWT before forwarding requests to services.
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapReverseProxy(proxyPipeline =>
 {
     // Structured logging for every matched YARP route.

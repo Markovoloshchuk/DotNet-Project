@@ -117,6 +117,16 @@ var authApi = builder
     .WithHttpHealthCheck("/health")
     .WaitFor(identityDb);
 
+// Payments API.
+var paymentsApi = builder
+    .AddProject<Projects.Payments_Api>("payments-api")
+    .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
+    .WithEnvironment("Jwt__Audience", "Arnika.Services")
+    .WithEnvironment("Jwt__SecretKey", jwtSecretKey)
+    .WithEnvironment("Jwt__UsePlatformAuthentication", "true")
+    .WithEnvironment("Jwt__ProtectControllers", "true")
+    .WithHttpHealthCheck("/health");
+
 // Aggregator.
 var aggregator = builder
     .AddProject<Projects.Platform_Aggregator>("aggregator")
@@ -141,6 +151,7 @@ builder
     .WithReference(catalogApi)
     .WithReference(feedbackApi)
     .WithReference(authApi)
+    .WithReference(paymentsApi)
     .WithReference(aggregator)
     .WithEnvironment("Jwt__Issuer", "Arnika.Auth")
     .WithEnvironment("Jwt__Audience", "Arnika.Services")
@@ -149,6 +160,7 @@ builder
     .WithEnvironment("Jwt__ProtectControllers", "false")
     .WithHttpHealthCheck("/health", endpointName: "http")
     .WaitFor(authApi)
+    .WaitFor(paymentsApi)
     .WaitFor(aggregator)
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithExternalHttpEndpoints();
