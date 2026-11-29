@@ -58,6 +58,27 @@ builder.Services
         "JWT secret key must contain at least 32 characters.")
     .ValidateOnStart();
 
+// Email configuration.
+builder.Services
+    .AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+    .Validate(
+        options =>
+            Uri.TryCreate(
+                options.PublicBaseUrl,
+                UriKind.Absolute,
+                out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttps ||
+             uri.Scheme == Uri.UriSchemeHttp),
+        "Email PublicBaseUrl must be an absolute HTTP or HTTPS URL.")
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.ConfirmationPath),
+        "Email confirmation path must be configured.")
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.PasswordResetPath),
+        "Password reset path must be configured.")
+    .ValidateOnStart();
+
 // Entity Framework Core.
 builder.Services.AddDbContext<AuthDbContext>(options =>
 {
@@ -95,6 +116,13 @@ builder.Services
     .AddEntityFrameworkStores<AuthDbContext>()
     .AddDefaultTokenProviders();
 
+// Identity tokens are valid for one hour.
+builder.Services.Configure<DataProtectionTokenProviderOptions>(
+    options =>
+    {
+        options.TokenLifespan = TimeSpan.FromHours(1);
+    });
+
 // JWT Bearer Authentication.
 var signingKey = new SymmetricSecurityKey(signingKeyBytes);
 
@@ -103,7 +131,6 @@ builder.Services
     .AddJwtBearer(options =>
     {
         options.MapInboundClaims = false;
-
         options.SaveToken = false;
 
         options.TokenValidationParameters =
@@ -127,10 +154,8 @@ builder.Services
                     SecurityAlgorithms.HmacSha256
                 ],
 
-                // No additional lifetime tolerance.
                 ClockSkew = TimeSpan.Zero,
 
-                // Custom JWT claim names.
                 NameClaimType = "username",
                 RoleClaimType = "role"
             };
@@ -145,6 +170,11 @@ builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddScoped<
     IJwtTokenService,
     JwtTokenService>();
+
+// Email service.
+builder.Services.AddScoped<
+    IAppEmailSender,
+    SmtpEmailSender>();
 
 // Controllers.
 builder.Services.AddControllers();
